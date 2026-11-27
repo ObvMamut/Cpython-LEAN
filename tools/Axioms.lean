@@ -23,3 +23,9 @@ open Uscale
 #print axioms skewed_eq
 #print axioms pe_eq_log2_pow10
 #print axioms unpack64_correct
+#print axioms fixed_correct_q
+#print axioms exact_path_correct
+#print axioms decimal_exponent_eq
+#print axioms exact_calls_fit
+#print axioms dtoa_mode2_correct_q
+#print axioms dtoa_mode3_correct_q

@@ -17,8 +17,10 @@
  * Harness code, not the implementation: no Lean twin. */
 #include "Python.h"
 
+#include <ctype.h>
 #include <errno.h>
 #include <inttypes.h>
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -384,12 +386,93 @@ probe(const char *arg, int mode, int ndigits)
     return 0;
 }
 
+/* Parse a C int in base 10 from *p, advancing *p. Returns 0 on success. */
+static int
+parse_int(char **p, int *out)
+{
+    char *end;
+    long v;
+
+    errno = 0;
+    v = strtol(*p, &end, 10);
+    if (end == *p || errno || v < INT_MIN || v > INT_MAX) {
+        return -1;
+    }
+    *p = end;
+    *out = (int)v;
+    return 0;
+}
+
+/* --batch: read lines "0xBITS MODE NDIGITS" from stdin, and print for each
+ * the raw output of _Py_dg_dtoa as one line
+ *     0xBITS MODE NDIGITS "DIGITS" DECPT SIGN
+ * with BITS as 16 hex digits. tools/spec_check.sh feeds this to
+ * tools/SpecCheck.lean. Blank lines and lines starting with '#' are skipped.
+ * Modes 3 and 5 with ndigits above ORACLE_MAX_DIGITS are refused: their
+ * result may not fit, and dtoa would allocate for them in proportion. */
+static int
+batch(void)
+{
+    char line[256];
+    unsigned long lineno = 0;
+
+    while (fgets(line, sizeof line, stdin) != NULL) {
+        struct dtoa_out o;
+        uint64_t bits;
+        int mode, ndigits;
+        char *p = line, *end;
+
+        lineno++;
+        if (strchr(line, '\n') == NULL && !feof(stdin)) {
+            fprintf(stderr, "pycheck: line %lu is too long\n", lineno);
+            return 2;
+        }
+        while (*p == ' ' || *p == '\t') {
+            p++;
+        }
+        if (*p == '\n' || *p == '\0' || *p == '#') {
+            continue;
+        }
+        errno = 0;
+        end = p;
+        bits = strncmp(p, "0x", 2) == 0 && isxdigit((unsigned char)p[2])
+               ? strtoull(p + 2, &end, 16) : 0;
+        if (end == p || errno
+            || (p = end, parse_int(&p, &mode) != 0)
+            || parse_int(&p, &ndigits) != 0
+            || strspn(p, " \t\r\n") != strlen(p)
+            || mode < 0 || mode > 9)
+        {
+            fprintf(stderr, "pycheck: line %lu: expected 0xBITS MODE NDIGITS\n",
+                    lineno);
+            return 2;
+        }
+        if ((mode == 3 || mode == 5) && ndigits > ORACLE_MAX_DIGITS) {
+            fprintf(stderr, "pycheck: line %lu: ndigits %d is above %d\n",
+                    lineno, ndigits, ORACLE_MAX_DIGITS);
+            return 2;
+        }
+        if (oracle_dtoa(bits_to_double(bits), mode, ndigits, &o) != 0) {
+            fprintf(stderr, "pycheck: line %lu: oracle_dtoa failed\n", lineno);
+            return 2;
+        }
+        printf("0x%016" PRIx64 " %d %d \"%s\" %d %d\n",
+               bits, mode, ndigits, o.digits, o.decpt, o.sign);
+    }
+    if (ferror(stdin)) {
+        fprintf(stderr, "pycheck: error reading stdin\n");
+        return 2;
+    }
+    return fflush(stdout) == 0 ? 0 : 2;
+}
+
 static void
 usage(void)
 {
     fprintf(stderr,
             "usage: pycheck [--count N] [--seed S]\n"
-            "       pycheck --probe X MODE NDIGITS ...  (X: 0xBITS or a decimal)\n");
+            "       pycheck --probe X MODE NDIGITS ...  (X: 0xBITS or a decimal)\n"
+            "       pycheck --batch < CASES  (lines: 0xBITS MODE NDIGITS)\n");
     exit(2);
 }
 
@@ -410,6 +493,14 @@ main(int argc, char **argv)
         for (i = 2; i + 2 < argc && status == 0; i += 3) {
             status = probe(argv[i], atoi(argv[i + 1]), atoi(argv[i + 2]));
         }
+        oracle_fini();
+        return status;
+    }
+    if (argc > 1 && strcmp(argv[1], "--batch") == 0) {
+        if (argc != 2) {
+            usage();
+        }
+        status = batch();
         oracle_fini();
         return status;
     }
