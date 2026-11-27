@@ -35,7 +35,7 @@ A carry to 10^n renormalizes the result.
    - Shortest is a bounded search, since no binary64 needs more than 17 digits. The rest is decidable over ℚ. So `#eval` or `decide` can run them.
    - Pick floats that hit the edges: 0.1, 5e-324, `DBL_MAX`, 2^−1022, 1e23, integers near powers of ten, and exact ties for fixed printing, such as 0.125 to 2 places.
 3. Open items, for the owner to settle while writing:
-   1. **The mode 0 tie rule.** M0 answers it ([SPEC_01](SPEC.md#spec_01-mode-0)).
+   1. **The mode 0 tie rule.** M0 answered it: the closest shortest decimal, ties to the even last digit, with the round trip interval closed iff m is even. Ties are common, and [SPEC_01](SPEC.md#spec_01-mode-0) lists concrete floats to try.
    2. **The router and the output encoding.** The theorem map proves the printers, but nothing in it proves the dispatch from `(x, mode, ndigits)` to `(digits, decpt)`. That dispatch covers:
       - computing j and n;
       - the n ≤ 0 case of mode 3;
@@ -51,22 +51,72 @@ The estimates are in evenings of about 3 hours. They are guesses until M1 calibr
 
 | Lean theorem | Source in Cox | Kind | Estimate | Actual | Status |
 |---|---|---|---|---|---|
-| `scaleR_correct` | Lemma 1 | deductive, algebra | 2 | | not started |
-| `scale_correct_of_fields` | Lemma 2 | deductive | 2 | | not started |
-| `scale_exact` | Lemma 3 | deductive | 3 | | not started |
-| `scale_inexact_mid` | Lemmas 4 to 6 (the carry is at most 1, the middle is at least 2) | deductive | 6 | | not started |
-| `small_pos_pow` | Lemma 7: p from 0 to 27, uses 5^p < 2^63 | deductive | 3 | | not started |
-| `small_neg_pow` | Lemma 8: p from −27 to −1 | deductive | 4 | | not started |
-| `modfirst_correct` | Cox's Euclid-like search for the least x with x × c mod m in a range | number theory, the hardest lemma | 6 to 10 | | not started |
-| `large_pow_print`, `large_pow_parse` | the per-entry check for p from 28 to 400 in absolute value | computation through modfirst | 3, plus kernel time | | not started |
+| `scaleR_correct` | Lemma 1 | deductive, algebra | 2 | under ½, with Lemma 2 | proven 27 Nov 2026 |
+| `scale_correct_of_fields` | Lemma 2 | deductive | 2 | (with Lemma 1) | proven 27 Nov 2026 |
+| `scale_exact` | Lemma 3 | deductive | 3 | M2, see the note | proven 27 Nov 2026 |
+| `scale_inexact_mid` | Lemmas 4 to 6 (the carry is at most 1, the middle is at least 2). Lemma 4 is `scale_of_middle_ne_zero`. | deductive | 6 | M2 | proven 27 Nov 2026 |
+| `small_pos_pow` | Lemma 7: p from 0 to 27, uses 5^p < 2^63 | deductive | 3 | M2 | proven 27 Nov 2026 |
+| `small_neg_pow` | Lemma 8: p from −27 to −1 | deductive | 4 | M2 | proven 27 Nov 2026 |
+| `modfirst_correct` | Cox's Euclid-like search for the least x with x × c mod m in a range | number theory, the hardest lemma | 6 to 10 | M2 | proven 27 Nov 2026 |
+| `large_pow_print`, `large_pow_parse` | the per-entry check for p from 28 to 400 in absolute value | computation through modfirst | 3, plus kernel time | M2; kernel 34 s | proven 27 Nov 2026 |
+| `pmNat_eq`, `pm_lt_two_pow_128` | the table: integer entries equal ⌈10^p / 2^pe⌉ and fit in 128 bits | deductive, plus a kernel check | (in M2) | M2 | proven 27 Nov 2026 |
+| `scale_correct_print`, `scale_correct_parse` | Theorem 1: Scale is correct for \|p\| ≤ 400 | combines the rows above | (in M2) | M2 | proven 27 Nov 2026 |
 | `short_correct` | Cox's prose argument only | a new proof, the novel part | 10 to 15 | | not started |
 | `fixed_correct` | prose in Cox | deductive | 5 | | not started |
 | `exact_path_correct` | none | close to the definition; includes the size bound in [ARCHITECTURE.md](ARCHITECTURE.md#the-three-paths) | 2 | | not started |
 | `dtoa_mode*_correct` (router, proposed) | none | deductive | 2 to 3 | | for the owner to state |
 
 **Totals:**
-- The uscale theorems, the first eight rows, take 29 to 33 evenings. That is M2's work.
+- The uscale theorems, the first eight rows, were estimated at 29 to 33 evenings. That is M2's work, and it is done.
 - Everything in the plan comes to 46 to 55 evenings, or 48 to 58 with the router theorem.
+
+**Calibration from Lemmas 1 and 2.** The two lemmas took under half an evening together, against an estimate of 4.
+- With Mathlib, the algebra is a few lines of `field_simp`, `linear_combination` and one lemma about floors, `Int.floor_div_natCast`.
+- Don't scale the other estimates down from this. Lemmas 1 and 2 are the easiest rows. `modfirst_correct` and `short_correct` are where the real effort is.
+
+**Calibration from M2.** Everything else in M2 took Claude about half an hour of wall clock on 27 Nov 2026. That covers Lemmas 3 to 10, modfirst, the table and its export.
+- The estimates were for a person writing the proofs. With Claude writing them, the real cost moves to the owner's review: reading every line and being able to explain it ([README](../README.md#ai-disclosure)).
+- Don't expect `short_correct` to go the same way. Lemmas 3 to 10 followed Cox's written proof step by step. `short_correct` has only his prose to follow.
+
+### Where the definitions are, and where the Lean departs from Cox
+
+- `lean/Uscale/Unrounded.lean` defines ⟨z⟩ (`unrounded`) and the exact uscale (`uscaleQ`). The name `Uscale.uscale` is kept for the fast C function's twin.
+- `lean/Uscale/Scale.lean` defines Cox's `Scale` and `Scaleℝ` as `scale` and `scaleR`, with their fields (`top`, `middle`, `topR`, `middleR`, `bottomR`) and the table (`pe`, `pmR`, `pm`).
+- **Two corrections to Cox's text**, both forced by his own proof of Lemma 1:
+  - His Scale defines m = e + pe + b − 1. Scaleℝ, and the proof, use m = −e − pe − b − 1, which is the only one that works. The Lean uses −e − pe − b − 1 for both.
+  - His middleℝ and bottomℝ are written with x · pm. They must use x · pmℝ.
+- **One hypothesis was added**: m ≥ 0, so that the middle has a nonnegative number of bits. Every use in Cox has m ≥ 66.
+- Lemmas 1 and 2 hold for any integer pe. Its actual value matters only from Lemma 7 on.
+
+**The files from M2**, in dependency order:
+
+| File | What it holds |
+|---|---|
+| `Carry.lean` | the carry analysis, `prodHi` and `prodHiR` (U and W in the proof), Lemmas 3 to 6 |
+| `Pow10.lean` | pmℝ ∈ [2^127, 2^128); pmℝ = 5^p · 2^(p−pe); the shift p − pe is at least 65 for p ≤ 27 and at least 130 for p < 0 |
+| `SmallPow.lean` | the spacing argument, Lemmas 7 and 8, and `scale_small`, which covers \|p\| ≤ 27 exact or not |
+| `ModFirst.lean` | `modfirst` and `modfirst_correct` |
+| `Table.lean` | `pmNat`, the table with naturals only; `pmNat_eq`; the 128-bit bounds |
+| `LargePow.lean` | `checkGe`, Cox's two reductions, the kernel checks, Lemmas 9 and 10, Theorem 1 |
+
+**Where the Lean departs from Cox's text in M2:**
+- **Lemma 8 drops a step.** Cox's proof uses "m + b ≤ 128", which the stated cases don't imply: they only bound m from below. The Lean proof uses a spacing argument instead (`lowR_spacing`): if d · x · pmℝ is an integer divisible by 2^t, an inexact lowR stays at least 2^t / d away from 0 and from 2^(m+b). The hypothesis m ≥ 64 stays explicit; Cox derives it from "the output is at most 64 bits".
+- **Lemma 7 needs no bound on m.** An inexact result forces m ≥ 1.
+- **modfirst is a different program with the same specification.** Cox's is an imperative loop. The Lean one is a recursion with three steps: reflect when c > m/2, answer ⌈lo / c⌉ directly, or recurse on modulus c. It is only used inside the proof, and that formulation was easier to prove. Termination is by fuel, and the step count is not proven: nothing depends on it. It agrees with Cox's three Ivy examples and with brute force for every input with m ≤ 40.
+- **"middle ≠ 1" is proven in a stronger form**: middle = 0 for exact results, and middle ≥ 2 otherwise.
+- **Lemmas 9 and 10 prove Cox's two reductions** (`middle_ge_two_of_check`): narrower inputs are scaled up to b bits, and wider middles only grow. x = 0 goes through Lemma 3.
+
+### Building
+
+`lean/` is a Lake project, pinned in [D-13](DECISIONS.md#d-13--2026-11-27--lean-v4360-with-mathlib-v4360-claudes-draft-the-owner-has-not-agreed-yet). With elan installed (`~/.elan/bin` on `PATH`):
+
+```sh
+cd lean
+lake exe cache get   # prebuilt Mathlib, about 7 GB in lean/.lake
+lake build
+```
+
+For axioms, run `#print axioms Uscale.scaleR_correct` (or any other theorem) in a file that imports `Uscale`. On 27 Nov 2026 it showed only `propext`, `Classical.choice` and `Quot.sound`. CI does not exist yet, so for now these checks are run by hand.
 
 ## Large powers
 
@@ -76,17 +126,27 @@ The estimates are in evenings of about 3 hours. They are guesses until M1 calibr
    - **`native_decide`.** This adds the Lean compiler to the trusted base. It needs a DECISIONS entry first, and a disclosure in the README and the paper.
    - **A certificate** that the kernel checks quickly.
 
+**Done in M2.** Steps 1 and 2 were enough, and step 3 was not needed.
+- `checkAll_print` (b = 55, m = 66) and `checkAll_parse` (b = 64, m = 73) run all 746 entries in the kernel. Building `LargePow.lean` took 34 s on 27 Nov 2026. `#print axioms` shows only `propext` for both.
+- The compiled checker reproduces Cox's failures: b = 55 with m = 63 fails at p = 167, b = 64 with m = 72 fails at p = −93, and b = 55 with m = 64 passes.
+
 If M2 overruns, follow the rule in [ROADMAP.md](ROADMAP.md#the-m2-rule).
 
 ## The table
 
 The 128-bit table of rounded-up powers of ten is defined in Lean. The large powers check proves it correct. How the table reaches C is in [ARCHITECTURE.md](ARCHITECTURE.md#powers-of-ten-table).
 
+- `pm p = ⌈10^p / 2^pe⌉` is defined over ℚ through `Int.clog`.
+- `pmNat p` computes the same entry with naturals and `Nat.log2`, which the kernel evaluates with GMP. `pmNat_eq` proves pmNat p = pm p for every p.
+- `two_pow_127_le_pm` holds for every p. `pm_lt_two_pow_128` holds for \|p\| ≤ 400 and is checked by the kernel. pm < 2^128 is not automatic, because the ceiling of a value just under 2^128 could reach it.
+- `tools/ExportPow10.lean` prints `pmNat` for p ∈ [−400, 400] into `c/uscale_pow10.h` as `{hi, lo}` pairs. Every entry was cross-checked against a separate exact computation in Python, with 0 mismatches.
+
 ## Trust base
 
 - `#print axioms` on every main theorem may show only `propext`, `Classical.choice` and `Quot.sound`.
   - If the `native_decide` route is approved, it may also show whatever axiom `native_decide` adds on the pinned toolchain, such as `Lean.ofReduceBool`. Read the names from `#print axioms` on that toolchain; don't assume them.
 - No `sorry` remains in finished theorems.
-- CI checks both.
+- CI is planned to check both. Until it exists, they are checked by hand.
+- The two kernel checks, `checkAll_print` and `checkAll_parse`, depend only on `propext`. `native_decide` is not used anywhere.
 
-The toolchain version, and whether to use Mathlib, are open until M1 ([DECISIONS.md](DECISIONS.md#open)).
+The toolchain is Lean v4.36.0 with Mathlib v4.36.0, as drafted in D-13. The owner has not agreed to it yet.

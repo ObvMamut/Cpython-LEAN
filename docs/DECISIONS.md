@@ -55,12 +55,38 @@ What stays: the owner alone edits `Spec.lean`, because it is the main guard agai
 
 Why: the owner wants a method "a tad less professional" than the plan of 26 Nov 2026.
 
+### D-11 · 2026-11-27 · The harness links a pinned CPython build
+
+The harness links the static `libpython3.16.a` from a plain `./configure && make` of the baseline, and starts an interpreter in process (`harness/oracle.c`). It does not compile dtoa.c alone with a shim. The reasons:
+- dtoa.c reads its Bigint pools from the interpreter state (`_PyInterpreterState_GET()`, dtoa.c:337–349).
+- This way the harness uses CPython's own `dtoa.o` and compiler flags.
+- It can compare against Python's own `repr`, `format` and `round` in the same process.
+- Static linking sidesteps the header's `extern` (not exported) declarations.
+
+### D-12 · 2026-11-27 · CPython baseline
+
+The baseline is CPython main at `cb9d78f2` (27 Nov 2026, 3.16.0a2+), recorded in [SPEC.md](SPEC.md) and pinned in `harness/Makefile`. When the baseline moves, change both and rerun the harness.
+
+### D-13 · 2026-11-27 · Lean v4.36.0 with Mathlib v4.36.0 (Claude's draft; the owner has not agreed yet)
+
+- `lean/lean-toolchain` pins `leanprover/lean4:v4.36.0`, the latest stable release on 27 Nov 2026.
+- `lean/lakefile.toml` requires Mathlib at its matching tag, `v4.36.0`. `lake exe cache get` downloads prebuilt Mathlib, so nothing of Mathlib is compiled locally.
+- Why Mathlib:
+  - it has ℚ floors and ceilings, `Int.log` and `Int.clog`, and the tactics `field_simp`, `linarith` and `positivity`;
+  - its theorems depend only on the three allowed axioms.
+- The cost is the download and the time to load it.
+- Move the toolchain and Mathlib together, on purpose, never just one of them.
+- To undo it, revise this entry before M2 starts.
+- **M2 was built on it before the owner agreed** (27 Nov 2026, overnight). Undoing it now means porting `lean/Uscale/`. A version bump is likely cheap. Dropping Mathlib would mean redoing most proofs, which lean on its floor, ceiling and `Int.clog` lemmas and on `linarith`, `nlinarith`, `positivity` and `field_simp`.
+
+### D-14 · 2026-11-27 · The large powers run in the kernel, without `native_decide` (Claude's draft; the owner has not agreed yet)
+
+- `checkAll_print` and `checkAll_parse` (`lean/Uscale/LargePow.lean`) evaluate all 746 entries with `decide +kernel`. The build of that file took 34 s.
+- `#print axioms` shows only `propext` for them, and only `propext`, `Classical.choice` and `Quot.sound` for the theorems built on them. So the trust base stays the kernel, plus those three axioms.
+- That answers the open question from M1: `native_decide` is not needed. If a later table or check is too slow for the kernel, the question reopens here.
+
 ## Open
 
 | Question | Decide in |
 |---|---|
-| The CPython baseline commit | M0 |
-| The Lean toolchain version, pinned in `lean-toolchain` | M1 |
-| Mathlib, or Lean core only. Mathlib saves proof effort (lemmas about ℚ, floor, `norm_num`) and adds no axioms, but it costs build time. | M1 |
 | The licence for this repository. It is public on GitHub since 27 Nov 2026 without one, so all rights are reserved by default. | now |
-| `native_decide` for the large powers, only if `decide +kernel` is too slow | M2 |

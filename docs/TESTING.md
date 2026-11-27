@@ -34,10 +34,62 @@ The nightly and weekly runs start in the milestone that needs them (M3), not bef
 
 ## Harness
 
-- `harness/` holds the C drivers. Each one calls both implementations on the same input and compares digits, decpt and sign byte for byte.
-- Claude writes the harness in M0 ([D-10](DECISIONS.md#d-10--2026-11-27--a-lighter-method)).
-- How it reaches `_Py_dg_dtoa` is open ([ARCHITECTURE.md](ARCHITECTURE.md#open-design-questions)).
-- M0's aim: the harness reproduces Python's own output (`repr`, `format`, `round`) on about 10⁶ inputs in all three modes. This shows that calling `_Py_dg_dtoa` directly sees exactly what Python prints.
+- `harness/` holds the C drivers. From M3, each one calls both implementations on the same input and compares digits, decpt and sign byte for byte.
+- Claude wrote the harness in M0 ([D-10](DECISIONS.md#d-10--2026-11-27--a-lighter-method)).
+- It reaches `_Py_dg_dtoa` by linking the pinned CPython build statically ([D-11](DECISIONS.md#d-11--2026-11-27--the-harness-links-a-pinned-cpython-build)).
+- Harness code is test code, not the implementation. Rule 4 (Lean twin comments) covers the C under `c/`, not `harness/` or `tools/`.
+
+### Building and running
+
+```sh
+make -C harness cpython   # once: fetch the baseline into build/cpython and build it (a few minutes)
+make -C harness check     # build the drivers and run the M0 check
+build/harness/pycheck --count 100000 --seed 1   # a quicker run with another seed
+build/harness/pycheck --probe 0x8000000000000000 0 0 1e-10 3 2   # raw (digits, decpt, sign) for X MODE NDIGITS
+build/cpython/python -I tools/tie_cases.py        # the mode 0 tie rule (SPEC_01)
+```
+
+`build/` is ignored by git. `harness/Makefile` refuses to build against a checkout that is not at the pinned commit.
+
+### Files
+
+| File | Role |
+|---|---|
+| `harness/oracle.c` | Calls `_Py_dg_dtoa` and `_Py_dg_strtod` the way the callers do, inside the same `_Py_SET_53BIT_PRECISION_*` brackets. M3's differential drivers reuse it. |
+| `harness/inputs.c` | A seeded splitmix64 generator of random bit patterns, plus about 21,000 structured inputs, negatives included. The full structured suite is M3's job. |
+| `harness/pycheck.c` | The M0 check, described below. |
+| `tools/tie_cases.py` | An exact rational check of the mode 0 tie rule ([SPEC_01](SPEC.md#spec_01-mode-0)). |
+
+### The M0 check
+
+For every input, `pycheck` calls `_Py_dg_dtoa` directly and compares the result with Python's own output, which it gets in process through the C API:
+
+| Python | dtoa call | Precisions |
+|---|---|---|
+| `repr(x)` | mode 0 | none |
+| `format(x, '.{p}e')` | mode 2, ndigits p + 1 | 0–20, then 21 to 770 |
+| `format(x, '.{p}g')` | mode 2, ndigits max(p, 1) | 0–20, then 21 to 770 |
+| `format(x, '.{p}f')` | mode 3, ndigits p | 0–20, then 21 to 1,100 |
+| `round(x, n)` | mode 3, then `_Py_dg_strtod` of the string `double_round` builds; the OverflowError condition is compared too | −308 to 323 |
+
+- **Structured inputs** get every precision listed, and every n for `round`.
+- **Each random input** gets:
+  - repr;
+  - one random precision each for `e`, `g` and `f`, biased towards the digits that matter;
+  - one random n for `round`.
+- **The shape row** checks that dtoa never returns a leading zero, nor a trailing zero other than `"0"` itself.
+
+**The limitation.** Python's text is parsed back into (sign, digits, decpt). This cannot see the trailing zeros that dtoa strips, nor decpt for an empty mode 3 result. `--probe` shows those raw, and [SPEC.md](SPEC.md) records them.
+
+**Detection.** A check that cannot fail proves nothing. So three deliberately broken copies of `pycheck` were run on 27 Nov 2026, with 2,000 random inputs plus the structured set. All three were caught:
+
+| Broken copy | Mismatches |
+|---|---|
+| ndigits p instead of p + 1 for `e` | 395,353 |
+| the sign dropped in the `round` string | 6,754,467 |
+| the NaN sign no longer ignored | 392 |
+
+The M0 aim was that the harness reproduces Python's own output (`repr`, `format`, `round`) on about 10⁶ inputs in all three modes. This shows that calling `_Py_dg_dtoa` directly sees exactly what Python prints. The result is in [STATUS.md](STATUS.md).
 
 ## Portability
 
@@ -51,5 +103,5 @@ The nightly and weekly runs start in the milestone that needs them (M3), not bef
 - Use pyperf microbenchmarks on the same input classes that floatium published: random bits, financial, scientific, and integer valued. That keeps the numbers comparable.
 - Time `repr(x)`, `f"{x:.4f}"` and `round(x, 2)`, before and after.
 - Run on x86-64, and on ARM if a machine can be borrowed.
-- Report code size, in lines of C and in object file bytes, against dtoa.c's 2,855 lines today. The line count is the plan's figure; M0 recounts it.
+- Report code size, in lines of C and in object file bytes, against dtoa.c's 2,855 lines at the baseline (recounted in M0).
 - Lead the writeup with formatting, since parsing stays unchanged.

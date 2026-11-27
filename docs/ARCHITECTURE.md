@@ -77,6 +77,13 @@ How j is computed is still open (M5). It must be exact, because being off by one
 
 So the C table equals the proven table by construction.
 
+**Done in M2.** The parts that M3 may still change are marked *provisional*.
+- **How to regenerate.** Run `tools/export_pow10.sh`. It runs `tools/ExportPow10.lean` through Lake and stamps the commit in the banner, marked `-dirty` when `lean/` has uncommitted changes.
+- **Range** *(provisional)*: p ∈ [−400, 400], 801 entries. That is the range the proof covers. Cox's Go table needs [−343, 341], so M3 can trim it.
+- **Format** *(provisional)*: `uscale_pow10[p - USCALE_POW10_MIN] = {hi, lo}`, with pm = hi · 2^64 + lo. Cox's fast uscale stores hi · 2^64 − lo instead. If the C uses that form, the Lean twin of the fast uscale and its proof have to follow.
+- **pe is not exported.** The C needs pe(p) for the shift. Whether it comes from a formula or a second table is decided in M3, and either way it needs a Lean twin.
+- **No CI yet**, so step 3 is not automatic.
+
 ## The 64 × 128 multiply
 
 The core step is a 64 × 128-bit multiply. It sits behind one small interface:
@@ -118,7 +125,8 @@ Three mechanisms tie the C to the Lean definitions. **None of them is a proof**,
 
 | Question | Decided in |
 |---|---|
-| How the harness reaches `_Py_dg_dtoa`. One option is to link a pinned CPython build statically and call `Py_Initialize`, so that `_PyDtoa_Init` sets up the pools. The other is to compile dtoa.c alone, with a small shim for the interpreter state. The header declares the functions `extern`, not `PyAPI_FUNC`, so a shared libpython may not export them. | M0 |
 | How the compiled Lean code links into the C harness: `@[export]` symbols linked in, or a subprocess. | M3 |
 | An exact computation of j for modes 2 and 3. | M5 |
 | The name of the upstream C file. | PR 1 |
+
+Decided in M0: the harness links a pinned CPython build statically and starts an interpreter, so `_PyDtoa_Init` sets up the pools ([D-11](DECISIONS.md#d-11--2026-11-27--the-harness-links-a-pinned-cpython-build)).
