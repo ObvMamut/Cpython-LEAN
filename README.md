@@ -4,11 +4,16 @@ This project replaces the digit generation core of CPython's `Python/dtoa.c` wit
 
 > For every finite binary64 value, the shortest printer returns the shortest decimal that round trips, choosing the closest one when several qualify, and the fixed printers return the correctly rounded (ties to even) decimal. All of this is machine checked in Lean against an exact rational model, and the C code matches CPython's current output bit for bit on every test.
 
-**Status, 27 November 2026: M0 and M2 done, M1 in progress.**
+**Status, 27 November 2026: M0, M1 and M2 done; M3 in progress.**
 - There is a harness that calls CPython's own dtoa.c, and the CPython contract is checked.
-- The uscale scaling step is proven in Lean, for every power of ten with |p| ≤ 400 and the input widths that printing and parsing use. This is Cox's Theorem 1. There is no `sorry`, and `native_decide` is not used.
+- `lean/Uscale/Spec.lean` states what the printers must do. Claude wrote it, and the owner has not reviewed it yet. Before any proof, its definitions were run against dtoa.c on 79,918 cases, with 0 mismatches.
+- **Proven in Lean**, with no `sorry` and without `native_decide`:
+  - the uscale scaling step, for every power of ten with |p| ≤ 400: Cox's Theorem 1;
+  - Cox's optimized 64-bit uscale, on every input the printers give it;
+  - the shortest printer, the fixed width printer and the exact fallback, at the exact level (uscale taken as its exact value);
+  - the mode 0, 2 and 3 routers, given those printers.
+- **In progress:** joining the word-level printers to the exact level, which closes the end to end theorems, and the C core.
 - The table of powers of ten is generated from Lean into `c/uscale_pow10.h`.
-- `Spec.lean`, which will hold the statements of the printers, does not exist yet. None of the printer theorems is proven, and no replacement C code exists yet.
 
 The claim above is the target. Progress is tracked in [docs/STATUS.md](docs/STATUS.md).
 
@@ -36,8 +41,8 @@ The Lean script that defines the table of powers of ten also writes it out as a 
 
 ## Trust base
 
-- Every main theorem may depend only on the axioms `propext`, `Classical.choice` and `Quot.sound`. CI is planned to check `#print axioms` and that no `sorry` remains. There is no CI yet, so the checks are run by hand ([PROOF.md](docs/PROOF.md#building)).
-- The large powers check runs in the Lean kernel through `decide +kernel`. It takes 34 s, so `native_decide` is not used and the Lean compiler is not in the trusted base ([D-14](docs/DECISIONS.md#d-14--2026-11-27--the-large-powers-run-in-the-kernel-without-native_decide)).
+- Every main theorem may depend only on the axioms `propext`, `Classical.choice` and `Quot.sound`. `tools/check.sh` checks `#print axioms`, that no `sorry`, `admit`, axiom declaration or `native_decide` remains, and that the header regenerates identically. A CI workflow runs it, but it has not run yet: nothing is pushed ([D-19](docs/DECISIONS.md#d-19--2026-11-27--a-ci-workflow-run-only-on-push)).
+- The large powers check and the other range checks run in the Lean kernel through `decide +kernel`. The largest takes 34 s, so `native_decide` is not used and the Lean compiler is not in the trusted base ([D-14](docs/DECISIONS.md#d-14--2026-11-27--the-large-powers-run-in-the-kernel-without-native_decide)).
 - The C is not verified (item 2 above).
 
 ## Prior work
