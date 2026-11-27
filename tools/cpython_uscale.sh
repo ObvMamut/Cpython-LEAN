@@ -1,0 +1,145 @@
+#!/bin/sh
+# tools/cpython_uscale.sh: the pinned CPython with mode 0 routed to c/uscale.c.
+#
+#   tools/cpython_uscale.sh [build]         set up build/cpython-uscale, build
+#   tools/cpython_uscale.sh test [ARGS]     build, then the float test subset
+#   tools/cpython_uscale.sh fulltest [ARGS] build, then the whole test suite
+#
+# build/cpython-uscale is a local git clone of build/cpython (the baseline the
+# harness pins), at the same commit. The script copies the four files below
+# from c/ into its Python/, applies tools/dtoa_router.patch, configures it
+# plainly once (./configure, as harness/Makefile does for the baseline), runs
+# make, then "make smelly", the check CPython's CI runs on exported symbols.
+# Running it again copies only files that changed and keeps the build, so
+# make recompiles only what changed. ARGS go to "python -m test".
+#
+# USCALE_SRC=DIR takes the four files from DIR instead of c/, to try a
+# candidate core without touching c/.
+set -eu
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+BASE=$ROOT/build/cpython
+DST=$ROOT/build/cpython-uscale
+PATCH=$ROOT/tools/dtoa_router.patch
+SRC=${USCALE_SRC:-$ROOT/c}
+FILES="uscale.c uscale.h uscale_mul.h uscale_pow10.h"
+COMMIT=$(sed -n 's/^CPYTHON_COMMIT[[:space:]]*:=[[:space:]]*//p' \
+         "$ROOT/harness/Makefile")
+JOBS=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN)
+
+# The tests that exercise float formatting most (docs/TESTING.md, "CPython
+# suite"), and their neighbours. test_str is the old test_unicode, which no
+# longer exists at the baseline.
+SUBSET="test_float test_strtod test_format test_fstring test_complex
+        test_json test_statistics test_math test_types test_str
+        test_tokenize test_pickle test_marshal test_decimal test_builtin"
+
+die() {
+    echo "cpython_uscale: $*" >&2
+    exit 1
+}
+
+tree_diff() {
+    git -C "$DST" diff --no-color --no-ext-diff --src-prefix=a/ \
+        --dst-prefix=b/ | grep -v '^index '
+}
+
+patch_diff() {
+    sed -n '/^diff --git/,$p' "$PATCH" | grep -v '^index '
+}
+
+setup() {
+    test -n "$COMMIT" || die "no CPYTHON_COMMIT in harness/Makefile"
+    test -d "$BASE/.git" ||
+        die "no baseline in build/cpython: run 'make -C harness cpython'"
+    if [ ! -d "$DST/.git" ]; then
+        echo "cpython_uscale: cloning build/cpython into build/cpython-uscale"
+        git clone -q --no-checkout "$BASE" "$DST"
+        git -C "$DST" -c advice.detachedHead=false checkout -q "$COMMIT"
+    fi
+    test "$(git -C "$DST" rev-parse HEAD)" = "$COMMIT" ||
+        die "build/cpython-uscale is not at $COMMIT"
+
+    for f in $FILES; do
+        test -f "$SRC/$f" || die "missing $SRC/$f"
+        if ! cmp -s "$SRC/$f" "$DST/Python/$f"; then
+            cp "$SRC/$f" "$DST/Python/$f"
+            echo "cpython_uscale: copied $f from $SRC"
+        fi
+    done
+
+    # The tracked files must differ from the baseline by exactly the patch.
+    # If they differ in any other way (an older version of the patch, a
+    # stray edit), restore them to the baseline and apply the patch again.
+    # index lines are left out, since their abbreviation length may vary.
+    if [ "$(tree_diff)" != "$(patch_diff)" ]; then
+        changed=$(git -C "$DST" diff --name-only)
+        if [ -n "$changed" ]; then
+            echo "cpython_uscale: restoring" $changed
+            # shellcheck disable=SC2086
+            git -C "$DST" checkout -q "$COMMIT" -- $changed
+        fi
+        git -C "$DST" apply "$PATCH"
+        echo "cpython_uscale: applied tools/dtoa_router.patch"
+    fi
+}
+
+build() {
+    setup
+    start=$(date +%s)
+    if [ ! -f "$DST/Makefile" ]; then
+        echo "cpython_uscale: ./configure"
+        (cd "$DST" && ./configure -q)
+    fi
+    log=$DST/build-uscale.log
+    echo "cpython_uscale: make -j$JOBS," \
+         "log in build/cpython-uscale/build-uscale.log"
+    if ! make -C "$DST" -j"$JOBS" >"$log" 2>&1; then
+        tail -n 40 "$log"
+        die "make failed"
+    fi
+    # Warnings in the new code, from CPython's own flags.
+    if grep -n 'uscale.*warning' "$log"; then
+        die "warnings in the uscale files"
+    fi
+    if ! make -C "$DST" smelly >"$log.smelly" 2>&1; then
+        cat "$log.smelly"
+        die "make smelly failed"
+    fi
+    grep -E '^(OK|Found)' "$log.smelly"
+    echo "cpython_uscale: built in $(( $(date +%s) - start )) s"
+    "$DST/python" -c 'import sys; print("float_repr_style:",
+        sys.float_repr_style, "| repr:", 0.1, 1e23, 2.0**-1074, -0.0,
+        1125899906842624.25)'
+}
+
+run_tests() {
+    start=$(date +%s)
+    status=0
+    (cd "$DST" && ./python -m test -j0 "$@") || status=$?
+    echo "cpython_uscale: python -m test took $(( $(date +%s) - start )) s," \
+         "exit status $status"
+    return $status
+}
+
+cmd=${1:-build}
+[ $# -gt 0 ] && shift
+case $cmd in
+build)
+    build
+    ;;
+test)
+    build
+    # shellcheck disable=SC2086
+    run_tests $SUBSET "$@"
+    ;;
+fulltest)
+    build
+    run_tests "$@"
+    ;;
+*)
+    echo "usage: tools/cpython_uscale.sh" \
+         "[build | test [ARGS] | fulltest [ARGS]]" >&2
+    exit 2
+    ;;
+esac
