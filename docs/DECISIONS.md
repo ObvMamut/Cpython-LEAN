@@ -127,7 +127,7 @@ Claude wrote `lean/Uscale/Spec.lean` under D-15. The owner has not reviewed it y
 - **Modes 2 and 3** are correct rounding at a decimal place, ties to even (`roundAt`):
   - mode 2 rounds at the n-th significant digit, with n = max(1, ndigits);
   - mode 3 rounds at 10^−ndigits, after dtoa's clamp to ±(INT_MAX − 1024);
-  - an empty mode 3 result has decpt = −ndigits.
+  - an empty mode 3 result has decpt = −ndigits, after the clamp (the review of D-20 corrected this wording).
 - **The router statements** (`DtoaMode0Correct`, `DtoaMode2Correct` and `DtoaMode3Correct`) cover every 64-bit pattern and every C `int` ndigits. They include Infinity, NaN and zero, with their signs.
 - **`FixedCorrect` is limited to n ≤ 18**, Cox's bound. Longer requests are covered end to end by the mode 2 and mode 3 router statements, whatever path the router takes. `exact_path_correct` is left to M5, as an internal lemma.
 
@@ -154,6 +154,20 @@ Claude wrote `lean/Uscale/Spec.lean` under D-15. The owner has not reviewed it y
   - the pinned baseline, the M0 check, diffcheck, and the patched CPython test subset.
 - **No schedule.** The nightly 10^9 runs stay on the owner's NAS (TESTING.md), and the owner's rules rule out scheduled work that nobody asked for.
 - **Not yet run.** GitHub Actions cannot run here, and pushing is the owner's. So the file is untested until the first push. It uses the free runners for public repositories and needs no secrets.
+
+### D-20 · 2026-11-27 · An independent review of Spec.lean, and its fixes
+
+An agent that had not written Spec.lean reviewed it against dtoa.c, Python and IEEE 754. It found no statement wrong as mathematics, and no case where the statements disagree with dtoa.
+- **What it checked.** rnd₆₄ on every boundary: the subnormal ties, 2^−1022, binade edges, and 2^1024 − 2^970. An independent brute-force `IsShortest` matched `repr` on 59,422 doubles. 231,362 mode 2 and 3 cases matched dtoa. Python's output does not change under the other three rounding modes, on 40,000 floats.
+- **Fixed, wording only** (no statement changed; the rename of a bound variable is not a change):
+  - the header now lists what the statements do not cover: the C interface (NUL, `*rve`, `rv_alloc`, NULL when out of memory), the other modes, and the floating-point environment;
+  - the header no longer says every definition is computable, and it points to SpecRef.lean;
+  - `rnd64` is documented as meaningful for y ≥ 0 only;
+  - the 32-bit `int` assumption behind `clampNdigits` and the router statements is stated;
+  - the empty mode 3 decpt is −clampNdigits nd, not −ndigits, in Spec.lean, SPEC.md and D-16;
+  - the parameter of `Mode2Spec` and `Mode3Spec` is renamed `nd`, away from the function `ndigits`;
+  - SPEC.md's SPEC_02 row now says max(1, ndigits) digits before the zeros are stripped.
+- **Already fixed** by the time the review finished: SpecCheck uses the proven reference (SpecRef.lean), and the README status was stale.
 
 ## Open
 

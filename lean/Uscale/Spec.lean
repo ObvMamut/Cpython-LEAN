@@ -18,11 +18,22 @@ What the file defines, in order:
    - `DtoaMode0Correct`, `DtoaMode2Correct` and `DtoaMode3Correct`, proven as
      `dtoa_mode0_correct` and so on (the router).
 
-Everything here is computable, so the statements can be evaluated on concrete floats
-(tools/SpecCheck.lean compares them with CPython's own `_Py_dg_dtoa`).
+The definitions of sections 1, 2, 4 and the encoding are computable. `IsShortest` and
+`Encodes` quantify over all decimals, so they cannot be evaluated directly. SpecRef.lean
+defines a computable reference for each mode and proves it is the one output the statement
+allows (`mode0Spec_iff`, `mode2Spec_iff`, `mode3Spec_iff`). tools/SpecCheck.lean compares
+that reference with CPython's own `_Py_dg_dtoa`.
 
-What this does not say: anything about the C. The C is tied to the Lean twins by structure
-and by testing, not by proof (README.md).
+What this does not say. These are covered by testing only, not by any statement here:
+- anything about the C, which is tied to the Lean twins by structure and testing (README.md);
+- the C interface: the NUL terminator, `*rve` (set to the end of the digits), allocation
+  through `rv_alloc` and freeing with `_Py_dg_freedtoa` (SPEC_05), and the NULL return when
+  memory runs out. Gay's code can need about 2 GiB in modes 2 and 3 when ndigits is near
+  INT_MAX, so it can return NULL there; the statements say digits come back;
+- modes other than 0, 2 and 3, which CPython does not use (docs/SPEC.md);
+- the floating-point environment. Gay's code assumes round to nearest and 53-bit precision,
+  which the callers set with `_Py_SET_53BIT_PRECISION`. The new C uses no floating point
+  after reading the bits.
 -/
 import Mathlib
 
@@ -71,7 +82,10 @@ def quantumExp (y : ℚ) : ℤ := max (-1074) (Int.log 2 y - 52)
 /-- rnd₆₄(y) for y ≥ 0. The doubles near y are the integer multiples of 2^q, q = quantumExp y,
 so the nearest is y / 2^q rounded to an integer, ties to even, times 2^q. A result of 2^1024
 or more is infinity, as in IEEE 754 round to nearest: DBL_MAX has an odd significand, so the
-midpoint 2^1024 − 2^970 above it rounds up. -/
+midpoint 2^1024 − 2^970 above it rounds up.
+
+Only for y ≥ 0: on negative y it is not IEEE rounding (rnd64 (−2^−60) = some 0). Every use
+in this file is on d · 10^k ≥ 0. -/
 def rnd64 (y : ℚ) : Option ℚ :=
   let q := quantumExp y
   let n := roundHalfEven (y / 2 ^ q)
@@ -109,9 +123,10 @@ def sigPlace (v : ℚ) (n : ℤ) : ℤ := Int.log 10 v + 1 - n
 
 /-! ## 5. `_Py_dg_dtoa`'s output, and its contract in modes 0, 2 and 3 -/
 
-/-- What `_Py_dg_dtoa(x, mode, ndigits, &decpt, &sign, NULL)` returns: the digit string,
+/-- What `_Py_dg_dtoa(x, mode, ndigits, &decpt, &sign, &rve)` returns: the digit string,
 `decpt` and `sign` (docs/SPEC.md#contract). For a finite nonzero result, the value is
-0.d₁d₂…dₙ × 10^decpt. -/
+0.d₁d₂…dₙ × 10^decpt. The C also sets `*rve` to the end of the string, so the callers read
+the length from it; that is not modelled here (see the header). -/
 structure DtoaOut where
   digits : String
   decpt : ℤ
@@ -142,26 +157,29 @@ def Mode0Spec (b : ℕ) (out : DtoaOut) : Prop :=
   | none => ∃ (d : ℕ) (k : ℤ), IsShortest (magnitude b) d k ∧
       out = ⟨digitString d, k + ndigits d, signBit b⟩
 
-/-- SPEC_02, mode 2: max(1, ndigits) significant digits, correctly rounded, ties to even,
+/-- SPEC_02, mode 2, with nd the ndigits argument: max(1, nd) significant digits, correctly rounded, ties to even,
 trailing zeros removed. A carry to the next power of ten is one digit, "1". -/
-def Mode2Spec (b : ℕ) (ndigits : ℤ) (out : DtoaOut) : Prop :=
+def Mode2Spec (b : ℕ) (nd : ℤ) (out : DtoaOut) : Prop :=
   match specialOut b with
   | some o => out = o
   | none =>
-    let k := sigPlace (magnitude b) (max 1 ndigits)
+    let k := sigPlace (magnitude b) (max 1 nd)
     Encodes (signBit b) (roundAt (magnitude b) k * 10 ^ k) out
 
-/-- In modes 3 and 5, dtoa clamps ndigits to ±(INT_MAX − 1024) (dtoa.c:2380–2388). -/
+/-- In modes 3 and 5, dtoa clamps ndigits to ±(INT_MAX − 1024) (dtoa.c:2380–2388).
+This assumes a 32-bit C `int`, INT_MAX = 2^31 − 1, as in every data model CPython builds
+for (ILP32, LP64, LLP64). The router statements below assume the same. -/
 def clampNdigits (nd : ℤ) : ℤ := max (-(2 ^ 31 - 1 - 1024)) (min (2 ^ 31 - 1 - 1024) nd)
 
-/-- SPEC_03 and SPEC_04, mode 3: rounded to ndigits places after the point (before it, if
-ndigits < 0), ties to even, trailing zeros removed. If that rounds to 0, the digits are empty
-and decpt = −ndigits. -/
-def Mode3Spec (b : ℕ) (ndigits : ℤ) (out : DtoaOut) : Prop :=
+/-- SPEC_03 and SPEC_04, mode 3, with nd the ndigits argument: rounded to nd places after
+the point (before it, if nd < 0), ties to even, trailing zeros removed. If that rounds to 0,
+the digits are empty and decpt = −clampNdigits nd, which is −nd unless
+|nd| > INT_MAX − 1024. -/
+def Mode3Spec (b : ℕ) (nd : ℤ) (out : DtoaOut) : Prop :=
   match specialOut b with
   | some o => out = o
   | none =>
-    let k := -clampNdigits ndigits
+    let k := -clampNdigits nd
     if roundAt (magnitude b) k = 0 then out = ⟨"", k, signBit b⟩
     else Encodes (signBit b) (roundAt (magnitude b) k * 10 ^ k) out
 
@@ -188,12 +206,12 @@ def FixedCorrect (fixed : ℕ → ℕ → ℕ × ℤ) : Prop :=
 def DtoaMode0Correct (dtoa : ℕ → ℕ → ℤ → DtoaOut) : Prop :=
   ∀ b, b < 2 ^ 64 → ∀ nd : ℤ, Mode0Spec b (dtoa b 0 nd)
 
-/-- The router meets SPEC_02 in mode 2, for every pattern and every C `int` ndigits. -/
+/-- The router meets SPEC_02 in mode 2, for every pattern and every 32-bit C `int` ndigits. -/
 def DtoaMode2Correct (dtoa : ℕ → ℕ → ℤ → DtoaOut) : Prop :=
   ∀ b, b < 2 ^ 64 → ∀ nd : ℤ, -2 ^ 31 ≤ nd → nd < 2 ^ 31 → Mode2Spec b nd (dtoa b 2 nd)
 
-/-- The router meets SPEC_03 and SPEC_04 in mode 3, for every pattern and every C `int`
-ndigits. -/
+/-- The router meets SPEC_03 and SPEC_04 in mode 3, for every pattern and every 32-bit C
+`int` ndigits. -/
 def DtoaMode3Correct (dtoa : ℕ → ℕ → ℤ → DtoaOut) : Prop :=
   ∀ b, b < 2 ^ 64 → ∀ nd : ℤ, -2 ^ 31 ≤ nd → nd < 2 ^ 31 → Mode3Spec b nd (dtoa b 3 nd)
 

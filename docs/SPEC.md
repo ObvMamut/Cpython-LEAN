@@ -73,7 +73,7 @@ The new C file has to be listed wherever `dtoa.c` is:
 | ID | Entry point and mode | Caller | Python surface | Must preserve | Verified |
 |---|---|---|---|---|---|
 | SPEC_01 | `_Py_dg_dtoa` mode 0 | `format_float_short`, code `'r'` (pystrtod.c:1288) | `repr(x)`, `str(x)`, complex repr, pickle protocol 0 | Shortest round trip digits; the closest of those, ties to the even last digit; no trailing zeros; decpt; the sign of -0.0; the Infinity and NaN strings | M0 |
-| SPEC_02 | `_Py_dg_dtoa` mode 2 | codes `'e'` (precision + 1, pystrtod.c:1261–1263) and `'g'` (precision 0 read as 1, pystrtod.c:1280–1284) | `f"{x:.3e}"`, `%g`, marshal | Exactly ndigits significant digits, correctly rounded, ties to even, trailing zeros stripped | M0 |
+| SPEC_02 | `_Py_dg_dtoa` mode 2 | codes `'e'` (precision + 1, pystrtod.c:1261–1263) and `'g'` (precision 0 read as 1, pystrtod.c:1280–1284) | `f"{x:.3e}"`, `%g`, marshal | max(1, ndigits) significant digits, correctly rounded, ties to even; then trailing zeros are stripped, so fewer digits may come back | M0 |
 | SPEC_03 | `_Py_dg_dtoa` mode 3 | code `'f'` (pystrtod.c:1271–1272) | `f"{x:.2f}"`, `%f` | Digits up to ndigits after the point; the result may be empty; ndigits clamped as in gh-158446 | M0 |
 | SPEC_04 | `_Py_dg_dtoa` mode 3 | `double_round` (floatobject.c:912) | `round(x, n)`, n from −308 to 323 | Same as SPEC_03, including negative ndigits; the result is reparsed by `_Py_dg_strtod` | M0 |
 | SPEC_05 | `_Py_dg_freedtoa` | every caller | memory | The caller frees the returned buffer; a NULL return means only out of memory | M0 |
@@ -131,7 +131,7 @@ The raw outputs quoted below come from `pycheck --probe` at the baseline.
 
 ### SPEC_03 and SPEC_04: mode 3
 
-- **An empty result** happens when x rounds to zero at ndigits places. dtoa then returns `""` with decpt = −ndigits (`k = -1 - ndigits`, dtoa.c:2649, then `*decpt = k + 1`, dtoa.c:2798). Probes:
+- **An empty result** happens when x rounds to zero at ndigits places. dtoa then returns `""` with decpt = −ndigits after the clamp of modes 3 and 5 to ±(INT_MAX − 1024), so −ndigits unless |ndigits| > INT_MAX − 1024 (`k = -1 - ndigits`, dtoa.c:2649, then `*decpt = k + 1`, dtoa.c:2798). Probes:
   - 1e-10 at 2 places gives `("", -2, 0)`;
   - -1e-10 at 2 places gives `("", -2, 1)`;
   - 5 at −1 places gives `("", 1, 0)`.
