@@ -131,15 +131,15 @@ The one remaining warning is Lake's advice to add `module` to files that import 
 
 ## Next
 
-1. **Claude, M3.**
-   - Finish `short_correct`.
-   - Write the word-level twins: the fast uscale, Short, FixedWidth.
-   - Write the C from them.
-   - Run the differential suites against dtoa.c and against the Lean twins.
-   - Run CPython's test suite with mode 0 routed to the new code.
+1. **Claude.**
+   - Mode 3 without the decimal exponent: one uscale call when the shift is in range, the empty result or the exact path otherwise, with its Lean twin and proof. Then rerun every suite and the benchmarks (in progress).
+   - rnd₆₄ against Lean core's `Float.Model` (stretch, in progress).
+   - PR 1 as it would be sent: a patch against the pinned CPython with only mode 0's code in `Python/uscale.c`, a NEWS entry, and a draft PR description in `docs/`.
 2. **The owner, whenever there is time.** None of this blocks Claude.
-   - Review the branch `autonomous`, then merge it into `main`. Start with the statements in `Spec.lean`, then the departures from Cox in PROOF.md.
+   - Review the branch `autonomous`, then merge it into `main`. Start with the statements in `Spec.lean`, then the departures from Cox in PROOF.md and D-18's finding.
    - Choose a licence for the repository (DECISIONS, Open).
+   - Push, which runs the CI workflow for the first time (D-19).
+   - Edit and make the discussion post (`docs/DISCUSSION_DRAFT.md`). Its figures need a rerun at the commit being posted.
 
 ## Stuck
 
