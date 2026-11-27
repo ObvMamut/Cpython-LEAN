@@ -17,3 +17,5 @@ import Uscale.UnroundedOps
 import Uscale.Fixed
 import Uscale.Exact
 import Uscale.Router23
+import Uscale.ShortCore
+import Uscale.Short
