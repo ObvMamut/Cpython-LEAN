@@ -53,3 +53,10 @@ open Uscale
 #print axioms mode2Spec_iff
 #print axioms mode3_ref_spec
 #print axioms mode3Spec_iff
+#print axioms isShortest_ndigits_le
+#print axioms short_digits_lt
+#print axioms dtoa_mode0_digits_length
+#print axioms dtoa_mode2_digits_length
+#print axioms dtoa_mode3_digits_length
+#print axioms roundAt_digits_lt
+#print axioms dtoa_decpt_lt

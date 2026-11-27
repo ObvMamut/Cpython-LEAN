@@ -68,6 +68,7 @@ How j is computed is still open (M5). It must be exact, because being off by one
 - `_Py_dg_freedtoa` reads a Bigint header stored just before the string, and `_Py_dg_dtoa` allocates with `rv_alloc` ([SPEC_05](SPEC.md#spec_05-freeing)).
 - Every path therefore allocates its result through dtoa.c's `rv_alloc`. That keeps the ownership contract unchanged.
 - A NULL return still means only out of memory.
+- **The sizes are proven** (Bounds.lean): mode 0 returns at most 17 digits (`dtoa_mode0_digits_length`), modes 2 and 3 at most 767 (`dtoa_mode2_digits_length`, `dtoa_mode3_digits_length`), and decpt fits a 32-bit `int` (`dtoa_decpt_lt`; −323 to 309 for a nonzero finite result). 767 is attained, by the largest subnormal at 1100 places. So the C's work buffers are 18 and 768 bytes, and the result never needs more than 768 bytes, however large ndigits is. Gay's code can ask `rv_alloc` for about 2 GiB there.
 
 ## Powers of ten table
 
