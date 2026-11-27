@@ -10,9 +10,9 @@ This project replaces the digit generation core of CPython's `Python/dtoa.c` wit
 - **Proven in Lean**, with no `sorry` and without `native_decide`:
   - the uscale scaling step, for every power of ten with |p| ≤ 400: Cox's Theorem 1;
   - Cox's optimized 64-bit uscale, on every input the printers give it;
-  - the shortest printer, the fixed width printer and the exact fallback, at the exact level (uscale taken as its exact value);
-  - the mode 0, 2 and 3 routers, given those printers.
-- **In progress:** joining the word-level printers to the exact level, which closes the end to end theorems, and the C core.
+  - the shortest printer, the fixed width printer and the exact fallback;
+  - end to end: `_Py_dg_dtoa`'s modes 0, 2 and 3, as the word-level Lean twins compute them, meet `Spec.lean` for every 64-bit pattern and every C `int` ndigits (`dtoa_mode0_correct`, `dtoa_mode2_correct`, `dtoa_mode3_correct`).
+- **In progress:** the C core, translated from those twins, and its differential tests. The C itself is not proven; see below.
 - The table of powers of ten is generated from Lean into `c/uscale_pow10.h`.
 
 The claim above is the target. Progress is tracked in [docs/STATUS.md](docs/STATUS.md).

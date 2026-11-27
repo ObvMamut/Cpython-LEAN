@@ -35,11 +35,11 @@ check.sh     Build completed successfully (18288 jobs); 22 theorems, axioms with
   - **The optimized 64-bit uscale is exact** on every input Short and FixedWidth give it (`uscale_correct`, `uscale_correct_of_shiftOk`), with the table in Cox's hi · 2^64 − lo form. It needs an upper bound that Theorem 1 does not give, now a kernel check (`checkFast`, [D-18](DECISIONS.md#d-18--2026-11-27--the-tables-c-form-and-pe-from-a-formula)).
   - FixedWidth at the exact level; the mode 2 and mode 3 routers over it (`dtoa_mode2_correct_q`, `dtoa_mode3_correct_q`); the exact path and its 2560-bit bound; the exact decimal exponent; the mode 0 router given any correct Short; the twins of Cox's logarithms and unpack64.
 - **The C infrastructure** is committed ([D-17](DECISIONS.md#d-17--2026-11-27--how-the-new-c-plugs-into-cpython)): the 64 × 64 multiply (0 mismatches on 10^8 random pairs, native and portable paths, rerun by Claude), the router patch, the patched CPython build, the diffcheck driver.
-- **The word-level twins** `short_digits`, `fixed_width` and `dtoa` are in Twins.lean.
-- **In progress:** the glue proofs (`short_correct : ShortCorrect short_digits`, `fixed_correct`, the router theorems on `dtoa`), and the C core written from the twins, with its differential tests.
+- **The end to end theorems are proven** for the word-level twins in Twins.lean, which the C translates: `short_correct : ShortCorrect short_digits`, `fixed_correct : FixedCorrect fixed_width`, and `dtoa_mode0_correct`, `dtoa_mode2_correct`, `dtoa_mode3_correct` on the router twin `dtoa`, for every 64-bit pattern and every C `int` ndigits (TwinsProof.lean). With this, every Lean row of the theorem map is closed, M5's included. Still a draft for review: Spec.lean's statements.
+- **In progress:** the C core written from the twins, with its differential tests; the generated hard cases for the structured suite.
 
 ```
-check.sh     27 Nov 2026, after c9bae85's changes: 32 theorems, axioms within propext,
+check.sh     27 Nov 2026, with TwinsProof.lean: Build completed successfully (18302 jobs); 39 theorems, axioms within propext,
              Classical.choice, Quot.sound; no sorry, admit, axiom or native_decide outside comments;
              the regenerated header is identical apart from the commit line; all checks passed
 table        801 entries in the hi·2^64 − lo form vs exact Python: 0 bad (rerun by Claude)

@@ -39,3 +39,10 @@ open Uscale
 #print axioms short_shiftOk_skewed
 #print axioms short_shiftOk_subnormal
 #print axioms pmHi_lt
+#print axioms short_digits_eq
+#print axioms short_correct
+#print axioms fixed_width_eq
+#print axioms fixed_correct
+#print axioms dtoa_mode0_correct
+#print axioms dtoa_mode2_correct
+#print axioms dtoa_mode3_correct
