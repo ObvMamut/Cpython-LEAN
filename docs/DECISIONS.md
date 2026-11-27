@@ -131,7 +131,13 @@ Claude wrote `lean/Uscale/Spec.lean` under D-15. The owner has not reviewed it y
 - **The router statements** (`DtoaMode0Correct`, `DtoaMode2Correct` and `DtoaMode3Correct`) cover every 64-bit pattern and every C `int` ndigits. They include Infinity, NaN and zero, with their signs.
 - **`FixedCorrect` is limited to n ≤ 18**, Cox's bound. Longer requests are covered end to end by the mode 2 and mode 3 router statements, whatever path the router takes. `exact_path_correct` is left to M5, as an internal lemma.
 
-## Open
+### D-17 · 2026-11-27 · How the new C plugs into CPython
+
+- **One entry point.** `uscale_dtoa_short(double x, char *buf, int *decpt)`, in `c/uscale.h`, writes the digits into a caller's buffer of 18 bytes. The exported symbol is `_Py_uscale_dtoa_short`, through a `#define`, because `make smelly` rejects libpython globals without a `Py` or `_Py` prefix.
+- **The router is in dtoa.c** (`tools/dtoa_router.patch`, 11 lines there). After dtoa.c's own quick returns for Infinity, NaN and zero, mode 0 calls the new code and returns the digits through `nrv_alloc`, which uses `rv_alloc` and sets `*rve`. So `_Py_dg_freedtoa` keeps working (SPEC_05), and the new file needs nothing from Bigint.
+- **A fallback to Gay's code** runs when the new code returns a negative value. It is for development only, while the core is a stub, and the final version must not need it.
+- **No special compile rule.** The new file reads the double with `memcpy`, so it does not need dtoa.o's `-fno-strict-aliasing`.
+- **`tools/cpython_uscale.sh`** builds a patched copy of the baseline in `build/cpython-uscale` and runs a test subset or the whole suite.
 
 | Question | Decide in |
 |---|---|
