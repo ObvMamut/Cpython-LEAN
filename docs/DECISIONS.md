@@ -110,6 +110,27 @@ The cost: one person now writes both the statements and the proofs, so a weak st
 - marking `Spec.lean` as a draft until the owner reviews it;
 - that review, which comes before any PR.
 
+### D-16 · 2026-11-27 · The shape of Spec.lean
+
+Claude wrote `lean/Uscale/Spec.lean` under D-15. The owner has not reviewed it yet. The choices:
+- **Statements are predicates on an implementation**, for example `ShortCorrect short`. They are fixed before the Lean twins exist, and each theorem in the theorem map proves one of them for a twin (`short_correct : ShortCorrect short_digits`).
+- **binary64 is read from the 64-bit pattern**, as the C does: the sign bit, the exponent field and the fraction field, then `mant` and `expo`.
+- **rnd₆₄ is defined directly**, not through the round trip interval. q = max(−1074, ⌊log₂ y⌋ − 52), round y / 2^q to an integer with ties to even, and the result is infinity from 2^1024 up. This settles PROOF.md's open item about values above DBL_MAX. The interval form (closed iff m is even, skewed below powers of two) becomes a theorem, `rnd64_eq_some_iff`, not an assumption.
+- **`IsShortest`** has five conditions:
+  - no trailing zero;
+  - round trips;
+  - no decimal with fewer digits round trips;
+  - none with as many digits is closer;
+  - an equally close one makes d even.
+
+  The length is the digit count of d. A trailing zero only makes a number look longer, so nothing is lost.
+- **Modes 2 and 3** are correct rounding at a decimal place, ties to even (`roundAt`):
+  - mode 2 rounds at the n-th significant digit, with n = max(1, ndigits);
+  - mode 3 rounds at 10^−ndigits, after dtoa's clamp to ±(INT_MAX − 1024);
+  - an empty mode 3 result has decpt = −ndigits.
+- **The router statements** (`DtoaMode0Correct`, `DtoaMode2Correct` and `DtoaMode3Correct`) cover every 64-bit pattern and every C `int` ndigits. They include Infinity, NaN and zero, with their signs.
+- **`FixedCorrect` is limited to n ≤ 18**, Cox's bound. Longer requests are covered end to end by the mode 2 and mode 3 router statements, whatever path the router takes. `exact_path_correct` is left to M5, as an internal lemma.
+
 ## Open
 
 | Question | Decide in |

@@ -15,7 +15,7 @@ $$\langle x \rangle = 2\lfloor 2x \rfloor + [\,2x \notin \mathbb{Z}\,], \qquad \
 
 ## Main statements
 
-These are the statements in prose. The authoritative versions are in `lean/Uscale/Spec.lean`.
+These are the statements in prose. The authoritative versions are in `lean/Uscale/Spec.lean`, which is Claude's draft until the owner reviews it ([D-16](DECISIONS.md#d-16--2026-11-27--the-shape-of-speclean) lists its choices).
 
 **Shortest printing** returns digits d and an exponent k such that:
 
@@ -27,6 +27,16 @@ $$d = \operatorname{round}_{\text{even}}\left(x \cdot 10^{\,n - 1 - j}\right), \
 
 A carry to 10^n renormalizes the result.
 
+In `Spec.lean`:
+
+| Prose | Lean |
+|---|---|
+| rnd₆₄ | `rnd64`, with `quantumExp` and `roundHalfEven` |
+| shortest, closest, ties to even | `IsShortest v d k` |
+| fixed printing at a decimal place | `roundAt v k`, with `sigPlace` for the n-th significant digit |
+| dtoa's output and its contract per mode | `DtoaOut`, `Mode0Spec`, `Mode2Spec`, `Mode3Spec` |
+| the statements to prove | `ShortCorrect`, `FixedCorrect`, `DtoaMode0Correct`, `DtoaMode2Correct`, `DtoaMode3Correct` |
+
 ## Writing Spec.lean
 
 1. Claude writes every main statement in `lean/Uscale/Spec.lean` and proves them ([D-15](DECISIONS.md#d-15--2026-11-27--the-owner-hands-the-project-to-claude)). The file stays marked as Claude's draft until the owner has reviewed it. That review comes before any PR (CLAUDE.md rule 1).
@@ -34,16 +44,16 @@ A carry to 10^n renormalizes the result.
    - It needs computable reference definitions next to the statements.
    - Shortest is a bounded search, since no binary64 needs more than 17 digits. The rest is decidable over ℚ. So `#eval` or `decide` can run them.
    - Pick floats that hit the edges: 0.1, 5e-324, `DBL_MAX`, 2^−1022, 1e23, integers near powers of ten, and exact ties for fixed printing, such as 0.125 to 2 places.
-3. Open items, to settle while writing:
-   1. **The mode 0 tie rule.** M0 answered it: the closest shortest decimal, ties to the even last digit, with the round trip interval closed iff m is even. Ties are common, and [SPEC_01](SPEC.md#spec_01-mode-0) lists concrete floats to try.
+3. The open items, all settled in the draft of 27 Nov 2026 (D-16):
+   1. **The mode 0 tie rule.** M0 answered it, and `IsShortest` encodes it: the closest shortest decimal, ties to the even last digit, with the round trip interval closed iff m is even. Ties are common, and [SPEC_01](SPEC.md#spec_01-mode-0) lists concrete floats to try.
    2. **The router and the output encoding.** The theorem map proves the printers, but nothing in it proves the dispatch from `(x, mode, ndigits)` to `(digits, decpt)`. That dispatch covers:
       - computing j and n;
       - the n ≤ 0 case of mode 3;
       - the carry;
       - stripping trailing zeros.
 
-      Without it, the headline claim about the fixed printers is not covered end to end. A suggested shape is one statement per mode, stated in the terms of SPEC_01 to SPEC_04 (`dtoa_mode0_correct`, `dtoa_mode2_correct` and `dtoa_mode3_correct`). Claude's estimate is 2 to 3 evenings.
-   3. **rnd₆₄ above the largest finite value** (see Model above).
+      Without it, the headline claim about the fixed printers is not covered end to end. `Spec.lean` therefore has one statement per mode, in the terms of SPEC_01 to SPEC_04: `DtoaMode0Correct`, `DtoaMode2Correct` and `DtoaMode3Correct`, proven as `dtoa_mode0_correct` and so on.
+   3. **rnd₆₄ above the largest finite value.** A result of 2^1024 or more is infinity, as IEEE 754 says. The midpoint above DBL_MAX, 2^1024 − 2^970, rounds up, because DBL_MAX has an odd significand.
 
 ## Theorem map
 
@@ -61,10 +71,10 @@ The estimates are in evenings of about 3 hours. They are guesses until M1 calibr
 | `large_pow_print`, `large_pow_parse` | the per-entry check for p from 28 to 400 in absolute value | computation through modfirst | 3, plus kernel time | M2; kernel 34 s | proven 27 Nov 2026 |
 | `pmNat_eq`, `pm_lt_two_pow_128` | the table: integer entries equal ⌈10^p / 2^pe⌉ and fit in 128 bits | deductive, plus a kernel check | (in M2) | M2 | proven 27 Nov 2026 |
 | `scale_correct_print`, `scale_correct_parse` | Theorem 1: Scale is correct for \|p\| ≤ 400 | combines the rows above | (in M2) | M2 | proven 27 Nov 2026 |
-| `short_correct` | Cox's prose argument only | a new proof, the novel part | 10 to 15 | | not started |
-| `fixed_correct` | prose in Cox | deductive | 5 | | not started |
+| `short_correct : ShortCorrect short_digits` | Cox's prose argument only | a new proof, the novel part | 10 to 15 | | not started |
+| `fixed_correct : FixedCorrect fixed_width` | prose in Cox | deductive | 5 | | not started |
 | `exact_path_correct` | none | close to the definition; includes the size bound in [ARCHITECTURE.md](ARCHITECTURE.md#the-three-paths) | 2 | | not started |
-| `dtoa_mode*_correct` (router, proposed) | none | deductive | 2 to 3 | | to state in `Spec.lean` |
+| `dtoa_mode0_correct`, `dtoa_mode2_correct`, `dtoa_mode3_correct` (the router) | none | deductive | 2 to 3 | | stated in `Spec.lean`; not started |
 
 **Totals:**
 - The uscale theorems, the first eight rows, were estimated at 29 to 33 evenings. That is M2's work, and it is done.
