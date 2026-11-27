@@ -1,0 +1,25 @@
+/-
+Prints the axioms of the main theorems, for tools/check.sh. Every name listed here must
+depend only on propext, Classical.choice and Quot.sound (docs/PROOF.md#trust-base).
+Add each new main theorem here when it is proven.
+-/
+import Uscale
+
+open Uscale
+
+#print axioms scale_correct_print
+#print axioms scale_correct_parse
+#print axioms pmNat_eq
+#print axioms pm_lt_two_pow_128
+#print axioms checkAll_print
+#print axioms checkAll_parse
+#print axioms modfirst_correct
+#print axioms dtoa_mode0_correct_of_short
+#print axioms rnd64_eq_some_iff
+#print axioms rnd64_convex
+#print axioms isShortest_unique
+#print axioms log10_pow2_eq
+#print axioms log2_pow10_eq
+#print axioms skewed_eq
+#print axioms pe_eq_log2_pow10
+#print axioms unpack64_correct
