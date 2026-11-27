@@ -82,7 +82,7 @@ So the C table equals the proven table by construction.
 - **Range**: p ∈ [−400, 400], 801 entries. That is the range the proofs cover. Cox's Go table needs [−343, 341]; trimming it is a later size optimization.
 - **Format**: `uscale_pow10[p - USCALE_POW10_MIN] = {hi, lo}`, with pm = hi · 2^64 − lo and hi = ⌈pm / 2^64⌉, Cox's form for the optimized uscale. Lean twins `pmHi` and `pmLo` (lean/Uscale/FastTable.lean).
 - **pe is a formula, not a table.** The C computes lp = ⌊log₂ 10^p⌋ as `log2_pow10(p)` = (p · 108853) >> 15, and the shift s = −(e + lp + 3). `pe_eq_log2_pow10` covers it.
-- **No CI yet**, so step 3 is not automatic.
+- **CI** runs step 3 through `tools/check.sh` once the branch is pushed ([D-19](DECISIONS.md#d-19--2026-11-27--a-ci-workflow-run-only-on-push)). It has not run yet.
 
 ## The 64 × 128 multiply
 

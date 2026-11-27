@@ -31,12 +31,20 @@ check.sh     Build completed successfully (18288 jobs); 22 theorems, axioms with
 
 **M3 and M5 are under way.** The work has moved ahead of the order in the roadmap.
 - **Proven:**
-  - the mode 2 and mode 3 routers over FixedWidth with exact uscale (`dtoa_mode2_correct_q`, `dtoa_mode3_correct_q`);
-  - the exact path and its 2560-bit bound;
-  - the exact decimal exponent;
-  - the mode 0 router given any correct Short (`dtoa_mode0_correct_of_short`);
-  - the twins of Cox's logarithms and unpack64.
-- **In progress:** Short (`short_correct`), the word-level fast uscale with Cox's hi · 2^64 − lo table, and the C infrastructure.
+  - **Short at the exact level**, the novel proof: `short_q_unpack_correct : ShortCorrect (short_q on unpack64)`. Cox's Short, with uscale replaced by its exact value, returns the shortest round tripping decimal, the closest one, ties to even. One departure from Cox's prose: at 2 · 2^−1074 the window reaches below 10, so a one-digit decimal at a finer exponent competes with 10 ([PROOF.md](PROOF.md#theorem-map)).
+  - **The optimized 64-bit uscale is exact** on every input Short and FixedWidth give it (`uscale_correct`, `uscale_correct_of_shiftOk`), with the table in Cox's hi · 2^64 − lo form. It needs an upper bound that Theorem 1 does not give, now a kernel check (`checkFast`, [D-18](DECISIONS.md#d-18--2026-11-27--the-tables-c-form-and-pe-from-a-formula)).
+  - FixedWidth at the exact level; the mode 2 and mode 3 routers over it (`dtoa_mode2_correct_q`, `dtoa_mode3_correct_q`); the exact path and its 2560-bit bound; the exact decimal exponent; the mode 0 router given any correct Short; the twins of Cox's logarithms and unpack64.
+- **The C infrastructure** is committed ([D-17](DECISIONS.md#d-17--2026-11-27--how-the-new-c-plugs-into-cpython)): the 64 × 64 multiply (0 mismatches on 10^8 random pairs, native and portable paths, rerun by Claude), the router patch, the patched CPython build, the diffcheck driver.
+- **The word-level twins** `short_digits`, `fixed_width` and `dtoa` are in Twins.lean.
+- **In progress:** the glue proofs (`short_correct : ShortCorrect short_digits`, `fixed_correct`, the router theorems on `dtoa`), and the C core written from the twins, with its differential tests.
+
+```
+check.sh     27 Nov 2026, after c9bae85's changes: 32 theorems, axioms within propext,
+             Classical.choice, Quot.sound; no sorry, admit, axiom or native_decide outside comments;
+             the regenerated header is identical apart from the commit line; all checks passed
+table        801 entries in the hi·2^64 − lo form vs exact Python: 0 bad (rerun by Claude)
+mul-test     100,001,089 pairs, 0 mismatches, native, portable, and the 16-bit reference
+```
 
 **M2 is done**, overnight on 27 Nov 2026, ahead of its January target. The same session also did M0 and Claude's part of M1. Then the owner handed the project to Claude ([D-15](DECISIONS.md#d-15--2026-11-27--the-owner-hands-the-project-to-claude)): Claude now writes `Spec.lean` too, and milestones run back to back.
 
@@ -44,7 +52,7 @@ The work is committed on the branch `autonomous`, not on `main`, and nothing is 
 
 - **uscale is proven for |p| ≤ 400**, at the widths printing (b ≤ 55, m ≥ 66) and parsing (b ≤ 64, m ≥ 73) use. The theorems are `scale_correct_print` and `scale_correct_parse`, which are Cox's Theorem 1. Lemmas 1 to 10 and `modfirst_correct` sit underneath ([PROOF.md](PROOF.md#theorem-map)).
 - **The large powers run in the kernel**, through `decide +kernel`, in 34 s. `native_decide` is not used ([D-14](DECISIONS.md#d-14--2026-11-27--the-large-powers-run-in-the-kernel-without-native_decide)).
-- **The table.** `pmNat` is proven equal to ⌈10^p / 2^pe⌉ and to fit in 128 bits. `tools/export_pow10.sh` writes `c/uscale_pow10.h` from it. The range and the format stay provisional until M3 ([ARCHITECTURE.md](ARCHITECTURE.md#powers-of-ten-table)).
+- **The table.** `pmNat` is proven equal to ⌈10^p / 2^pe⌉ and to fit in 128 bits. `tools/export_pow10.sh` writes `c/uscale_pow10.h` from it. Its format was settled in M3 (D-18).
 - **Where the Lean departs from Cox's text**, all recorded in [PROOF.md](PROOF.md#where-the-definitions-are-and-where-the-lean-departs-from-cox):
   - the sign of m;
   - pmℝ for pm in Scaleℝ;
