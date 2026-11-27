@@ -11,7 +11,7 @@ The dates are targets, mapped from the plan. Correct them freely.
 | M | Scope | Aim | Target |
 |---|---|---|---|
 | M0 | Check [SPEC.md](SPEC.md) against CPython; build the harness; pin the baseline commit; answer the tie rule; check the Ruby PR's licence | The harness reproduces Python's output for about 10⁶ inputs in all three modes, and SPEC.md lists every caller | 1–14 Dec |
-| M1 | The owner writes `Spec.lean` and tries it on about 20 floats; choose the toolchain and Mathlib; prove Lemmas 1 and 2 to calibrate the estimates | Every statement written and sanity-checked against Python | 15 Dec–3 Jan |
+| M1 | Write `Spec.lean` (Claude, since [D-15](DECISIONS.md#d-15--2026-11-27--the-owner-hands-the-project-to-claude)) and try it on about 20 floats; choose the toolchain and Mathlib; prove Lemmas 1 and 2 to calibrate the estimates | Every statement written and sanity-checked against Python | 15 Dec–3 Jan |
 | M2 | Lemmas 1 to 8, modfirst, the Lean table and its header export, the large powers | uscale fully proven, no `sorry`, axioms clean | 4–31 Jan |
 | M3 | C Short, the mode 0 router, the multiply layer; Lean versus C; the differential suites; the CPython suite. `short_correct` runs alongside. | Mode 0 matches dtoa.c on the random and structured suites, and CPython's test suite passes with mode 0 routed to the new code | Feb–early Mar |
 | M4 | Benchmarks, then the discussion post | The post is up. PR 1 opens once a core developer responds without objecting to the approach | early Mar |
@@ -19,7 +19,7 @@ The dates are targets, mapped from the plan. Correct them freely.
 
 Notes:
 - **M3.** `short_correct` is the novel proof, and it does not hold back PR 1. If it stalls, PR 1 ships with the uscale proof plus the testing, and Short gets finished afterwards.
-- **M4 to M5.** Ask before building modes 2 and 3: M5 starts after the response to the discussion post.
+- **M4 to M5.** Modes 2 and 3 may be built before the discussion post gets a response (D-15). PR 2 still waits for that response, and the post itself is the owner's to make.
 - **After M5:** PR 3, then the [stretch list](#stretch).
 
 ## Budget
@@ -81,7 +81,7 @@ The biggest risk is not technical. It is that this ends like the GNSS project, w
 
 | Risk | Likelihood | What happens | Mitigation |
 |---|---|---|---|
-| Claude proves a weaker statement than you meant | high without controls | The headline claim is false | You alone edit `Spec.lean`. Evaluate each statement on concrete floats and compare with Python's own output before proving anything. |
+| Claude proves a weaker statement than you meant | high without controls, and higher since Claude writes `Spec.lean` too (D-15) | The headline claim is false | Evaluate each statement on concrete floats and compare with Python's own output before proving anything. Keep `Spec.lean` marked as Claude's draft until you have reviewed it, and review it before any PR. |
 | `short_correct` is much harder than estimated | medium | M3 slips by weeks | Cox only argued it in prose, so it is new work. If it stalls, ship PR 1 with the uscale proof plus testing and finish Short afterwards. |
 | Someone ports the Ruby C code to CPython first | medium | You lose the speed story | Have mode 0 and the discussion post out by early March. The proof still sets you apart. |
 | Maintainers do not want to touch dtoa.c | medium | No merge | Staged PRs, bit-identical output, an early discussion. The Lean work and the paper stand on their own either way. |

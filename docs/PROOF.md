@@ -4,7 +4,7 @@
 
 Everything is stated over ℤ, ℕ and ℚ, never ℝ. Every quantity is a power of 2 or 10 times an integer, so equality is decidable and no analysis is needed ([D-03](DECISIONS.md#d-03--2026-11-26--integers-and-rationals-never-reals)).
 
-- **binary64.** A positive finite value is m × 2^q, with integers m and q in the IEEE ranges, subnormals included. The usual encoding is 0 < m < 2^53 and −1074 ≤ q ≤ 971, with m ≥ 2^52 unless q = −1074. The owner fixes the exact form in `Spec.lean`.
+- **binary64.** A positive finite value is m × 2^q, with integers m and q in the IEEE ranges, subnormals included. The usual encoding is 0 < m < 2^53 and −1074 ≤ q ≤ 971, with m ≥ 2^52 unless q = −1074. `Spec.lean` fixes the exact form.
 - **Rounding.** We use our own round to nearest, ties to even: rnd₆₄ : ℚ → binary64. It is self-contained rather than taken from FloatSpec, which still has open `sorry`s ([D-02](DECISIONS.md#d-02--2026-11-26--own-binary64-model-not-floatspec)).
   - rnd₆₄ must also say what happens above the largest finite value. Shortest candidates near `DBL_MAX` can round to infinity.
   - Proving that rnd₆₄ agrees with Lean core's `Float.Model` is a stretch goal. It would make the spec harder to dispute.
@@ -29,12 +29,12 @@ A carry to 10^n renormalizes the result.
 
 ## Writing Spec.lean
 
-1. The owner writes every main statement in `lean/Uscale/Spec.lean`. Claude proves them, and never edits that file (CLAUDE.md rule 1).
+1. Claude writes every main statement in `lean/Uscale/Spec.lean` and proves them ([D-15](DECISIONS.md#d-15--2026-11-27--the-owner-hands-the-project-to-claude)). The file stays marked as Claude's draft until the owner has reviewed it. That review comes before any PR (CLAUDE.md rule 1).
 2. Before anything is proven, each statement is tried on about 20 concrete floats, and the results are compared with Python's own output. This catches a statement that says less than intended.
    - It needs computable reference definitions next to the statements.
    - Shortest is a bounded search, since no binary64 needs more than 17 digits. The rest is decidable over ℚ. So `#eval` or `decide` can run them.
    - Pick floats that hit the edges: 0.1, 5e-324, `DBL_MAX`, 2^−1022, 1e23, integers near powers of ten, and exact ties for fixed printing, such as 0.125 to 2 places.
-3. Open items, for the owner to settle while writing:
+3. Open items, to settle while writing:
    1. **The mode 0 tie rule.** M0 answered it: the closest shortest decimal, ties to the even last digit, with the round trip interval closed iff m is even. Ties are common, and [SPEC_01](SPEC.md#spec_01-mode-0) lists concrete floats to try.
    2. **The router and the output encoding.** The theorem map proves the printers, but nothing in it proves the dispatch from `(x, mode, ndigits)` to `(digits, decpt)`. That dispatch covers:
       - computing j and n;
@@ -64,7 +64,7 @@ The estimates are in evenings of about 3 hours. They are guesses until M1 calibr
 | `short_correct` | Cox's prose argument only | a new proof, the novel part | 10 to 15 | | not started |
 | `fixed_correct` | prose in Cox | deductive | 5 | | not started |
 | `exact_path_correct` | none | close to the definition; includes the size bound in [ARCHITECTURE.md](ARCHITECTURE.md#the-three-paths) | 2 | | not started |
-| `dtoa_mode*_correct` (router, proposed) | none | deductive | 2 to 3 | | for the owner to state |
+| `dtoa_mode*_correct` (router, proposed) | none | deductive | 2 to 3 | | to state in `Spec.lean` |
 
 **Totals:**
 - The uscale theorems, the first eight rows, were estimated at 29 to 33 evenings. That is M2's work, and it is done.
@@ -108,7 +108,7 @@ The estimates are in evenings of about 3 hours. They are guesses until M1 calibr
 
 ### Building
 
-`lean/` is a Lake project, pinned in [D-13](DECISIONS.md#d-13--2026-11-27--lean-v4360-with-mathlib-v4360-claudes-draft-the-owner-has-not-agreed-yet). With elan installed (`~/.elan/bin` on `PATH`):
+`lean/` is a Lake project, pinned in [D-13](DECISIONS.md#d-13--2026-11-27--lean-v4360-with-mathlib-v4360). With elan installed (`~/.elan/bin` on `PATH`):
 
 ```sh
 cd lean
@@ -149,4 +149,4 @@ The 128-bit table of rounded-up powers of ten is defined in Lean. The large powe
 - CI is planned to check both. Until it exists, they are checked by hand.
 - The two kernel checks, `checkAll_print` and `checkAll_parse`, depend only on `propext`. `native_decide` is not used anywhere.
 
-The toolchain is Lean v4.36.0 with Mathlib v4.36.0, as drafted in D-13. The owner has not agreed to it yet.
+The toolchain is Lean v4.36.0 with Mathlib v4.36.0 (D-13).

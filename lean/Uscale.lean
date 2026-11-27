@@ -1,4 +1,4 @@
--- The Uscale library. `Uscale/Spec.lean` is the owner's (CLAUDE.md rule 1) and is
+-- The Uscale library. `Uscale/Spec.lean` holds the main statements (CLAUDE.md rule 1) and is
 -- imported here once it exists.
 import Uscale.Unrounded
 import Uscale.Scale

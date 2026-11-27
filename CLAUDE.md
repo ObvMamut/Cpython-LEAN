@@ -13,21 +13,43 @@ This repo replaces the digit generation core of CPython's `Python/dtoa.c` with a
 ## How a session runs
 
 1. Read [docs/STATUS.md](docs/STATUS.md), then the milestone's row and notes in [docs/ROADMAP.md](docs/ROADMAP.md).
-2. Work on that one milestone.
-3. Before stopping, update STATUS.md with:
+2. Work through the milestones in order, without waiting for the owner. When one is done, go on to the next.
+3. After each milestone, and before stopping, update STATUS.md with:
    - what got done;
    - what is next;
    - what is stuck;
    - the test or check output you actually saw.
+4. Commit at the end of each milestone, and at any other good checkpoint (see Autonomy).
+
+## Autonomy
+
+The owner has handed the project to Claude ([D-15](docs/DECISIONS.md#d-15--2026-11-27--the-owner-hands-the-project-to-claude)). Claude decides, does the work and records each decision in DECISIONS.md. It doesn't ask first. The owner can revise any decision later.
+
+**Commits.**
+- Claude commits on the branch `autonomous`, and the owner merges it into `main`.
+- Commits use the owner's git identity only. No Claude trailer or attribution: that is a global rule, and a hook enforces it.
+
+**What stays with the owner**, because it is public, legal, or in the owner's name:
+- pushing to GitHub;
+- the discussion post on discuss.python.org;
+- issues and PRs on python/cpython, including the separate dtoa.c bug reports below;
+- the PSF contributor agreement;
+- the repository's licence;
+- the review before anything goes upstream: every line, starting with the statements in `Spec.lean`, and being able to explain it without notes.
+
+Claude prepares all of these, as drafts in `docs/` or on the branch, and leaves the final step to the owner. The hard lines in the owner's global `~/.claude/CLAUDE.md` still apply: no paid or metered services, no secrets, no Claude on a commit.
 
 ## Rules
 
-1. Never edit `lean/Uscale/Spec.lean`. The owner writes it. If a statement looks wrong, stop and say why.
-2. No `sorry` in anything called done. Ask before adding an axiom or using `native_decide`, and record the answer in [docs/DECISIONS.md](docs/DECISIONS.md).
-3. One milestone per session.
+1. Claude writes `lean/Uscale/Spec.lean` (D-15). The guard against proving a weaker statement than intended is now a check plus a later review:
+   - before proving a statement, evaluate it on about 20 concrete floats and compare with Python's own output;
+   - mark the file as Claude's draft until the owner has reviewed it;
+   - when a statement changes, record why in DECISIONS.md.
+2. No `sorry` in anything called done. Claude may add an axiom or use `native_decide` when it is needed. Record it in DECISIONS.md first, and disclose it in the README's trust base.
+3. Milestones run back to back. There is no limit per session.
 4. Every C function names its Lean twin and the theorem that covers it.
-5. If a proof has resisted about an hour of attempts, stop. Write the obstacle under **Stuck** in STATUS.md instead of trying variations.
-6. No new hypotheses, studies or reporting layers that a milestone does not ask for.
+5. If a proof has resisted about an hour of attempts, write the obstacle under **Stuck** in STATUS.md. Then move to other work and come back with a new idea, rather than trying variations.
+6. New hypotheses, studies, tools or process layers are Claude's call. Add one only when a milestone needs it, and record it in DECISIONS.md. Machinery growing faster than the result is still the main risk ([ROADMAP.md](docs/ROADMAP.md#risks)).
 
 Also:
 - The aim is zero diffs against Gay's dtoa.c. A diff is our bug, unless dtoa.c is the one that is wrong. Then it becomes a separate bug report, never a silent change.
@@ -35,7 +57,7 @@ Also:
 - `c/uscale_pow10.h` is generated from Lean. Never edit it by hand.
 - Don't confuse the two "spec" files:
   - `docs/SPEC.md` is CPython's contract, and anyone may correct it.
-  - `lean/Uscale/Spec.lean` holds the owner's theorem statements (rule 1).
+  - `lean/Uscale/Spec.lean` holds the main theorem statements (rule 1).
 
 ## Where things are
 
@@ -52,7 +74,7 @@ Also:
 Folders appear as the milestones create them:
 
 ```
-lean/     Lake project "Uscale"; lean/Uscale/Spec.lean is the owner's
+lean/     Lake project "Uscale"; lean/Uscale/Spec.lean holds the main statements
 c/        the C implementation; c/uscale_pow10.h is generated from Lean
 harness/  calls Gay's _Py_dg_dtoa directly; differential drivers
 tests/    structured inputs, fuzz harness

@@ -4,10 +4,12 @@ Update this at the end of every session ([CLAUDE.md](../CLAUDE.md#how-a-session-
 
 ## Now
 
-**M2 is done**, overnight on 27 Nov 2026, ahead of its January target. The owner asked for autonomous work while away. That stretches rule 3 (one milestone per session): this session also did M0 and Claude's part of M1.
+**M2 is done**, overnight on 27 Nov 2026, ahead of its January target. The same session also did M0 and Claude's part of M1. Then the owner handed the project to Claude ([D-15](DECISIONS.md#d-15--2026-11-27--the-owner-hands-the-project-to-claude)): Claude now writes `Spec.lean` too, and milestones run back to back.
+
+The work is committed on the branch `autonomous`, not on `main`, and nothing is pushed.
 
 - **uscale is proven for |p| ≤ 400**, at the widths printing (b ≤ 55, m ≥ 66) and parsing (b ≤ 64, m ≥ 73) use. The theorems are `scale_correct_print` and `scale_correct_parse`, which are Cox's Theorem 1. Lemmas 1 to 10 and `modfirst_correct` sit underneath ([PROOF.md](PROOF.md#theorem-map)).
-- **The large powers run in the kernel**, through `decide +kernel`, in 34 s. `native_decide` is not used ([D-14](DECISIONS.md#d-14--2026-11-27--the-large-powers-run-in-the-kernel-without-native_decide-claudes-draft-the-owner-has-not-agreed-yet), a draft).
+- **The large powers run in the kernel**, through `decide +kernel`, in 34 s. `native_decide` is not used ([D-14](DECISIONS.md#d-14--2026-11-27--the-large-powers-run-in-the-kernel-without-native_decide)).
 - **The table.** `pmNat` is proven equal to ⌈10^p / 2^pe⌉ and to fit in 128 bits. `tools/export_pow10.sh` writes `c/uscale_pow10.h` from it. The range and the format stay provisional until M3 ([ARCHITECTURE.md](ARCHITECTURE.md#powers-of-ten-table)).
 - **Where the Lean departs from Cox's text**, all recorded in [PROOF.md](PROOF.md#where-the-definitions-are-and-where-the-lean-departs-from-cox):
   - the sign of m;
@@ -33,7 +35,7 @@ The one remaining warning is Lake's advice to add `module` to files that import 
 
 **M1, Claude's part, is done.**
 - elan 4.4.0 is in `~/.elan`, installed without edits to the shell profile.
-- Lean v4.36.0 and Mathlib v4.36.0 are pinned ([D-13](DECISIONS.md#d-13--2026-11-27--lean-v4360-with-mathlib-v4360-claudes-draft-the-owner-has-not-agreed-yet), a draft).
+- Lean v4.36.0 and Mathlib v4.36.0 are pinned ([D-13](DECISIONS.md#d-13--2026-11-27--lean-v4360-with-mathlib-v4360)).
 - Lemmas 1 and 2 are proven.
 
 **M0 is done.**
@@ -56,12 +58,10 @@ The one remaining warning is Lake's advice to add `module` to files that import 
 
 ## Next
 
-1. **The owner.**
-   - Review M2: 1,257 new lines in six Lean files and the export tool. Start with the departures from Cox in PROOF.md.
-   - Agree to D-13 and D-14 or revise them. M2 now depends on D-13.
-   - Write `lean/Uscale/Spec.lean`, encoding the SPEC_01 tie rule. The file does not exist yet.
+1. **Claude: close M1.** Write `lean/Uscale/Spec.lean`, encoding the SPEC_01 tie rule. Then try each statement on about 20 floats, including the SPEC_01 examples, against Python's own output.
+2. **The owner, whenever there is time.** None of this blocks Claude.
+   - Review the branch `autonomous`, then merge it into `main`. Start with the departures from Cox in PROOF.md, then the statements in `Spec.lean`.
    - Choose a licence for the repository (DECISIONS, Open).
-2. **Close M1.** Try each `Spec.lean` statement on about 20 floats, including the SPEC_01 examples.
 3. **M3.** C Short, the mode 0 router and the multiply layer. M3 also has to settle three things that M2 left provisional, and each needs a Lean twin:
    - the table's range and format (hi · 2^64 + lo, or Cox's hi · 2^64 − lo);
    - how C gets pe(p);
@@ -80,4 +80,5 @@ Nothing. Under rule 5, when a proof stalls for about an hour, write the obstacle
 - 2026-11-27: made this a git repo and published it at github.com/ObvMamut/Cpython-LEAN (public).
 - 2026-11-27: M0. Pinned `cb9d78f2`, wrote the harness (0 mismatches on 1,021,392 inputs), audited SPEC.md, answered the tie rule, checked the Ruby PR's licence.
 - 2026-11-27: M1, Claude's part. Set up Lean v4.36.0 and Mathlib (D-13, a draft), and proved Lemmas 1 and 2.
-- 2026-11-27 (night): M2. Lemmas 3 to 10, modfirst, the table and its export, and Theorem 1. The kernel check takes 34 s, without `native_decide` (D-14, a draft).
+- 2026-11-27 (night): M2. Lemmas 3 to 10, modfirst, the table and its export, and Theorem 1. The kernel check takes 34 s, without `native_decide` (D-14).
+- 2026-11-27 (night): the owner handed the project to Claude (D-15). Committed M0 to M2 on the branch `autonomous`.
