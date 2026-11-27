@@ -26,13 +26,15 @@ The plan is three small PRs: mode 0 first, then modes 2 and 3, then deleting the
 - **TODO** random bit patterns per mode, structured inputs, the hardest cases for each exponent, and `round(x, n)` for n from −308 to 323, with 0 differences;
 - CPython's full test suite on the patched interpreter: **TODO**.
 
-**Speed** (**TODO**: the machine, the commit, `bench/bench_format.py`; the stdlib `timeit`, minimum of 15 runs):
+**Speed.** Mode 0, which is what PR 1 changes, measured with `bench/bench_format.py` (the stdlib `timeit`, nanoseconds per call, the minimum over 6 alternating rounds of 15 runs; i7-12700H, Linux, one pinned core; **TODO: rerun at the commit being posted**):
 
-| | random bits | financial | scientific | integer |
+| `repr(x)` | random bits | financial | scientific | integer |
 |---|---|---|---|---|
-| `repr(x)` | TODO | | | |
-| `f"{x:.4f}"` | TODO | | | |
-| `round(x, 2)` | TODO | | | |
+| current dtoa.c | 863 | 229 | 225 | 351 |
+| uscale | 129 | 78 | 108 | 85 |
+| speedup | 6.7× | 2.9× | 2.1× | 4.1× |
+
+Formatting with `'g'` and `'e'` (mode 2, PR 2) is 2 to 3.8 times faster. **TODO: mode 3 (`'f'`, `round`) after the current rework; it is slower than dtoa.c on two input classes today, and PR 2 waits for that.**
 
 **What is proven.** In Lean 4 with Mathlib, against an exact rational model of binary64 and of round to nearest, ties to even:
 - for every finite double, the shortest printer returns the shortest decimal that rounds back to it, the closest such decimal, with ties to the even digit (`short_correct`);

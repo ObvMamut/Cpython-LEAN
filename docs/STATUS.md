@@ -4,6 +4,35 @@ Update this at the end of every session ([CLAUDE.md](../CLAUDE.md#how-a-session-
 
 ## Now
 
+**M3 is done, and the C for M5 is written** (27 Nov 2026, night). The C core is committed (`e1586a3`, [D-21](DECISIONS.md#d-21--2026-11-27--the-c-core)). It is translated from the Lean twins, and modes 0, 2 and 3 match Gay's dtoa byte for byte. Rerun by Claude:
+
+```
+diffcheck    c/uscale.c vs _Py_dg_dtoa, modes 0, 2, 3, seed 99: structured (every round() n in -308..323, the clamp),
+             boundaries, 2,000,000 random, 500,000 subnormal, 314,547 hard cases and their negations:
+             "diffcheck: OK, all 49251052 calls matched", on the native and on the forced portable multiply
+twins        "lean_twin_check: OK, the C and the Lean twins agree on every case" (118,886 cases, 15 s)
+CPython      mode 0 routed (PR 1): test subset, 15/15 files, 3,363 tests, SUCCESS
+             modes 0, 2, 3 routed (PR 2): full suite "463 tests OK ... run=52,811 ... Result: SUCCESS" (90 s, -j16)
+build        gcc 14.2 -O2 -std=c11 -Wall -Wextra -pedantic -Werror -Wconversion -Wshadow: clean, with and without
+             -DUSCALE_PORTABLE_MUL and -DNDEBUG
+```
+
+The C agent reported, not rerun by Claude: 585,883,823 calls per multiply path with 10^8 random patterns and 10^7 random subnormals, 0 mismatches; Lean vs C on 1,054,886 cases; the full suite with only mode 0 routed, SUCCESS; Python-level output byte-identical to the baseline on 480,074 lines; UBSan (trap mode) and valgrind clean; five deliberately broken cores each caught.
+
+**M4, benchmarks** (27 Nov 2026, i7-12700H, Linux, one pinned core, `auto-cpufreq` running; `bench/bench_format.py`, the minimum over 6 alternating rounds of 15 runs each; min-based and median-based speedups agree within a few percent). Baseline `build/cpython` against `build/cpython-uscale` with modes 0, 2 and 3 routed:
+
+| ns per call, base → new | random bits | financial | scientific | integer |
+|---|---|---|---|---|
+| `repr(x)` (mode 0) | 863 → 129, **6.7×** | 229 → 78, **2.9×** | 225 → 108, **2.1×** | 351 → 85, **4.1×** |
+| `f"{x:.17g}"` (mode 2) | 675 → 178, 3.8× | 265 → 125, 2.1× | 325 → 166, 2.0× | 289 → 126, 2.3× |
+| `f"{x:.4f}"` (mode 3) | 2161 → 796, 2.7× | 137 → 130, 1.05× | 218 → 258, **0.85×** | 283 → 499, **0.57×** |
+| `round(x, 2)` (mode 3) | 2414 → 1076, 2.2× | 166 → 156, 1.06× | 266 → 298, **0.89×** | 377 → 236, 1.6× |
+
+- Mode 0, which is PR 1, is 2 to 6.7 times faster.
+- **Mode 3 is slower than Gay's on two classes.** It computes the decimal exponent with an exact big-integer comparison on every call, and 20-digit results (integers at `.4f`) take the exact path. A redesign that needs no exponent is in progress; until it lands, PR 2 should not go up.
+- Code size: `c/uscale.c` has 716 code lines and 20.5 KB of object code, 12.8 KB of it the table; dtoa.c has 1,978 code lines and 27.0 KB, but that includes `strtod`, which stays.
+
+
 **M1 is done** (27 Nov 2026, night). Claude wrote `lean/Uscale/Spec.lean` under D-15, and it is still a draft for the owner to review ([D-16](DECISIONS.md#d-16--2026-11-27--the-shape-of-speclean) lists its choices).
 - **Checked against CPython before proving.** `tools/spec_check.sh` computes reference outputs from `Spec.lean`'s definitions and compares them with the pinned build's own `_Py_dg_dtoa`. The cases are 30 edge floats in modes 0, 2 and 3 over many ndigits, every power of two, exact-tie families, and 20,000 random patterns. Eight mutated specs each differ from dtoa:
   - rnd₆₄ ties away from zero;
