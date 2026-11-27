@@ -12,8 +12,9 @@ git apply, which also handles the CRLF endings of the PCbuild files.
   sets *rve. Modes outside 0..9, which dtoa.c reads as mode 0 further down,
   still take Gay's path.
 - The fallback, Gay's code when uscale_dtoa_short returns a negative value,
-  is for development while the core is a stub. The final version must not
-  need it.
+  dates from the stub core. The finished core never returns one for the
+  positive finite nonzero x it is given here (c/uscale.h), so the fallback
+  is dead code; it stays until removing it is decided (D-17).
 - Makefile.pre.in: the object in PYTHON_OBJS, and the header dependencies.
   uscale.c reads the double with memcpy, not through a union, so it needs no
   $(CFLAGS_ALIASING) rule like dtoa.o's.

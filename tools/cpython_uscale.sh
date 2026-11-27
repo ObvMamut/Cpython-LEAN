@@ -1,5 +1,6 @@
 #!/bin/sh
-# tools/cpython_uscale.sh: the pinned CPython with mode 0 routed to c/uscale.c.
+# tools/cpython_uscale.sh: the pinned CPython with _Py_dg_dtoa routed to
+# c/uscale.c.
 #
 #   tools/cpython_uscale.sh [build]         set up build/cpython-uscale, build
 #   tools/cpython_uscale.sh test [ARGS]     build, then the float test subset
@@ -7,11 +8,17 @@
 #
 # build/cpython-uscale is a local git clone of build/cpython (the baseline the
 # harness pins), at the same commit. The script copies the four files below
-# from c/ into its Python/, applies tools/dtoa_router.patch, configures it
-# plainly once (./configure, as harness/Makefile does for the baseline), runs
-# make, then "make smelly", the check CPython's CI runs on exported symbols.
+# from c/ into its Python/, applies the router patches, configures it plainly
+# once (./configure, as harness/Makefile does for the baseline), runs make,
+# then "make smelly", the check CPython's CI runs on exported symbols.
 # Running it again copies only files that changed and keeps the build, so
 # make recompiles only what changed. ARGS go to "python -m test".
+#
+# USCALE_MODES picks the modes routed to the new code:
+#   0    (the default) mode 0 only: tools/dtoa_router.patch, PR 1
+#   023  modes 0, 2 and 3: tools/dtoa_router.patch, then
+#        tools/dtoa_router_modes23.patch, PR 2
+# Switching re-applies the patches; make then rebuilds dtoa.o and relinks.
 #
 # USCALE_SRC=DIR takes the four files from DIR instead of c/, to try a
 # candidate core without touching c/.
@@ -20,7 +27,12 @@ set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BASE=$ROOT/build/cpython
 DST=$ROOT/build/cpython-uscale
-PATCH=$ROOT/tools/dtoa_router.patch
+case ${USCALE_MODES:-0} in
+0)   PATCHES="$ROOT/tools/dtoa_router.patch" ;;
+023) PATCHES="$ROOT/tools/dtoa_router.patch
+              $ROOT/tools/dtoa_router_modes23.patch" ;;
+*)   echo "cpython_uscale: USCALE_MODES must be 0 or 023" >&2; exit 2 ;;
+esac
 SRC=${USCALE_SRC:-$ROOT/c}
 FILES="uscale.c uscale.h uscale_mul.h uscale_pow10.h"
 COMMIT=$(sed -n 's/^CPYTHON_COMMIT[[:space:]]*:=[[:space:]]*//p' \
@@ -44,8 +56,20 @@ tree_diff() {
         --dst-prefix=b/ | grep -v '^index '
 }
 
+# The diff the patches make, applied in order to the baseline in a scratch
+# index, so the work tree is not touched. Two patches may change the same
+# file, so this is not their concatenation.
 patch_diff() {
-    sed -n '/^diff --git/,$p' "$PATCH" | grep -v '^index '
+    idx=$DST/.git/uscale-index
+    rm -f "$idx"
+    GIT_INDEX_FILE=$idx git -C "$DST" read-tree "$COMMIT"
+    for p in $PATCHES; do
+        GIT_INDEX_FILE=$idx git -C "$DST" apply --cached "$p" ||
+            die "$(basename "$p") does not apply"
+    done
+    GIT_INDEX_FILE=$idx git -C "$DST" diff --cached --no-color --no-ext-diff \
+        --src-prefix=a/ --dst-prefix=b/ | grep -v '^index '
+    rm -f "$idx"
 }
 
 setup() {
@@ -68,10 +92,11 @@ setup() {
         fi
     done
 
-    # The tracked files must differ from the baseline by exactly the patch.
-    # If they differ in any other way (an older version of the patch, a
-    # stray edit), restore them to the baseline and apply the patch again.
-    # index lines are left out, since their abbreviation length may vary.
+    # The tracked files must differ from the baseline by exactly the
+    # patches. If they differ in any other way (an older version of a patch,
+    # the other USCALE_MODES, a stray edit), restore them to the baseline and
+    # apply the patches again. index lines are left out, since their
+    # abbreviation length may vary.
     if [ "$(tree_diff)" != "$(patch_diff)" ]; then
         changed=$(git -C "$DST" diff --name-only)
         if [ -n "$changed" ]; then
@@ -79,9 +104,12 @@ setup() {
             # shellcheck disable=SC2086
             git -C "$DST" checkout -q "$COMMIT" -- $changed
         fi
-        git -C "$DST" apply "$PATCH"
-        echo "cpython_uscale: applied tools/dtoa_router.patch"
+        for p in $PATCHES; do
+            git -C "$DST" apply "$p"
+            echo "cpython_uscale: applied tools/$(basename "$p")"
+        done
     fi
+    echo "cpython_uscale: modes ${USCALE_MODES:-0} routed to uscale.c"
 }
 
 build() {

@@ -1,0 +1,57 @@
+tools/dtoa_router_modes23.patch: route _Py_dg_dtoa modes 2 and 3 to Python/uscale.c too.
+
+Applies on top of tools/dtoa_router.patch, against CPython
+cb9d78f2b75bf2185c139c8fbd3d3c0bc03f693e (CPYTHON_COMMIT in harness/Makefile).
+tools/cpython_uscale.sh applies both when USCALE_MODES=023.
+
+- Python/dtoa.c: right after the mode 0 branch, so after the quick returns for
+  Infinity, NaN and zero, with the sign already set and cleared from u, modes
+  2 and 3 call uscale_dtoa_fixed with ndigits as the caller gave it. The core
+  applies mode 2's max(1, ndigits) and mode 3's clamp to +-(INT_MAX - 1024)
+  itself (Uscale.dtoa_mode2, Uscale.dtoa_mode3 in lean/Uscale/Router23.lean),
+  so nothing above it changes. The digits, at most 767 of them, go through a
+  USCALE_FIXED_BUFSIZE buffer on the stack and nrv_alloc, that is rv_alloc,
+  so _Py_dg_freedtoa keeps working (docs/SPEC.md, SPEC_05) and *rve is set.
+  An empty result is mode 3's no_digits case: "" with *decpt = -ndigits after
+  the clamp, as dtoa.c returns it.
+- The fallback to Gay's code on a negative return is there for symmetry with
+  mode 0. The core returns a negative value only for a buffer below
+  USCALE_FIXED_BUFSIZE or a big integer above 2560 bits, which
+  Uscale.exact_calls_fit rules out.
+- Modes 1, 4 and 5 to 9, which CPython never uses, still take Gay's path.
+  No build file changes: tools/dtoa_router.patch adds uscale.c already.
+
+diff --git a/Python/dtoa.c b/Python/dtoa.c
+index c52cb93..8547bf1 100644
+--- a/Python/dtoa.c
++++ b/Python/dtoa.c
+@@ -133,7 +133,7 @@
+ #if _PY_SHORT_FLOAT_REPR == 1
+ 
+ #include "float.h"
+-#include "uscale.h"               // uscale_dtoa_short()
++#include "uscale.h"               // uscale_dtoa_short(), uscale_dtoa_fixed()
+ 
+ #define MALLOC PyMem_Malloc
+ #define FREE PyMem_Free
+@@ -2282,6 +2282,20 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
+         }
+     }
+ 
++    /* Modes 2 and 3: correctly rounded digits, ties to even, from
++       Python/uscale.c, with ndigits as given (it applies mode 2's
++       max(1, ndigits) and mode 3's clamp itself). An empty result is mode
++       3's no_digits case, *decpt = -ndigits after the clamp. A negative
++       return means it did not handle x; the code below does. */
++    if (mode == 2 || mode == 3) {
++        char digits[USCALE_FIXED_BUFSIZE];
++        int n = uscale_dtoa_fixed(dval(&u), mode, ndigits, digits,
++                                  sizeof digits, decpt);
++        if (n >= 0) {
++            return nrv_alloc(digits, rve, n);
++        }
++    }
++
+     /* compute k = floor(log10(d)).  The computation may leave k
+        one too large, but should never leave k too small. */
+     b = d2b(&u, &be, &bbits);
