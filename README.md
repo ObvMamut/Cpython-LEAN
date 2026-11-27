@@ -1,0 +1,69 @@
+# uscale for CPython
+
+This project replaces the digit generation core of CPython's `Python/dtoa.c` with Russ Cox's uscale algorithm, written in C11 and proven correct in Lean 4.
+
+> For every finite binary64 value, the shortest printer returns the shortest decimal that round trips, choosing the closest one when several qualify, and the fixed printers return the correctly rounded (ties to even) decimal. All of this is machine checked in Lean against an exact rational model, and the C code matches CPython's current output bit for bit on every test.
+
+**Status, 27 November 2026: pre-M0. Nothing is proven or built yet.** The claim above is the target. Progress is tracked in [docs/STATUS.md](docs/STATUS.md).
+
+## What is proven and what is not
+
+1. **Proven in Lean (the target):**
+   - the uscale scaling step;
+   - the shortest printer;
+   - the fixed width printers;
+   - the exact fallback.
+
+   All four are proven as algorithms over integers and rationals.
+2. **Not proven:** that the C source implements those algorithms. The C is a line by line translation of the Lean definitions. A shared generated table and differential testing tie the two together. That is evidence, not proof.
+3. **Out of scope unless time remains:** parsing (`float(str)`).
+   - Gains on short inputs are about 1×, and the contract surface is larger.
+   - `_Py_dg_strtod` stays Gay's code.
+
+## How it works
+
+`_Py_dg_dtoa` becomes a thin router:
+- Mode 0 (`repr`) goes to the shortest printer.
+- Modes 2 and 3 (`'e'`, `'g'`, `'f'`, `round`) go to the fixed width printer when the answer needs at most 18 digits. Longer answers go to a small exact path.
+
+The Lean script that defines the table of powers of ten also writes it out as a C header, so the C table equals the proven one. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the C and [docs/PROOF.md](docs/PROOF.md) for the proofs.
+
+## Trust base
+
+- Every main theorem may depend only on the axioms `propext`, `Classical.choice` and `Quot.sound`. CI checks `#print axioms` and that no `sorry` remains.
+- The large powers check might use `native_decide`. If it does, the Lean compiler joins the trusted base, and that will be disclosed here and in the paper. *Not used so far.*
+- The C is not verified (item 2 above).
+
+## Prior work
+
+| Effort | What it is | Proof |
+|---|---|---|
+| Russ Cox, uscale | Shortest, fixed width (up to 18 digits) and parse (up to 19 digits), all built on one primitive. Shipped in Go. | Proof by Ivy: Lemmas 1 to 8 are deductive and the large powers are checked by computation. The printers themselves are argued in prose. |
+| floatium | Drop-in package that speeds up `repr`, `format` and `float(str)`: 6.11× on `repr` of random bits, 9.86× on `.4f`. Its backends are C++ or patched libraries. | None |
+| Ruby Feature #22256 | A uscale-based replacement for Ruby's `missing/dtoa.c`. Open, with a PR. | None |
+| FloatSpec (a Lean port of Coq's Flocq), Lean core `Float.Model` | Lean models of IEEE 754. | Not about conversion. FloatSpec still has many `sorry`. |
+
+As far as our searches show, nobody has proven Cox's printers correct in a proof assistant. That proof, of the shortest printer especially, is the new mathematics here.
+
+## Licence and attribution
+
+- **This repository:** no licence chosen yet (see [docs/DECISIONS.md](docs/DECISIONS.md)).
+- **Upstream:** code that goes to CPython is contributed under the PSF contributor agreement.
+- **Our own C:** written from our Lean definitions.
+- **Borrowed code:** anything taken from Go (BSD licence), Cox's reference code or the Ruby PR keeps its licence and attribution.
+
+## AI disclosure
+
+Claude (Anthropic) writes most of the proofs and the C translation, under the rules in [CLAUDE.md](CLAUDE.md). The owner writes the theorem statements in `lean/Uscale/Spec.lean` and reviews every line, and can explain any line without notes. This disclosure is repeated in every PR description and in the discussion post.
+
+## Sources
+
+1. Russ Cox, *Floating-Point Printing and Parsing Can Be Simple And Fast*, 19 January 2026. <https://research.swtch.com/fp>
+2. Russ Cox, *Fast Unrounded Scaling: Proof by Ivy*, 19 January 2026. <https://research.swtch.com/fp-proof>
+3. Go source, `internal/strconv/uscale.go`. <https://github.com/golang/go/blob/master/src/internal/strconv/uscale.go>
+4. CPython main: `Python/dtoa.c`, `Python/pystrtod.c`, `Objects/floatobject.c`, `Include/internal/pycore_dtoa.h`. <https://github.com/python/cpython>
+5. *Faster float to string conversions*, the floatium thread on discuss.python.org (May 2026). *URL to add.*
+6. Ruby Feature #22256 <https://bugs.ruby-lang.org/issues/22256> (its PR: <https://github.com/ruby/ruby/pull/18373>), and Ruby Feature #21308 <https://bugs.ruby-lang.org/issues/21308>.
+7. CPython devguide, *Guidelines for using AI tools* <https://devguide.python.org/getting-started/ai-tools/>. The triage process post: *URL to add.*
+8. bpo message 292048 (21 April 2017), on updating dtoa.c. <https://bugs.python.org/msg292048>
+9. Lean reference, *Floating-Point Numbers*. <https://lean-lang.org/doc/reference/latest/Basic-Types/Floating-Point-Numbers/>
