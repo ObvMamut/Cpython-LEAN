@@ -43,6 +43,7 @@ The Lean script that defines the table of powers of ten also writes it out as a 
 
 - Every main theorem may depend only on the axioms `propext`, `Classical.choice` and `Quot.sound`. `tools/check.sh` checks `#print axioms`, that no `sorry`, `admit`, axiom declaration or `native_decide` remains, and that the header regenerates identically. A CI workflow runs it, but it has not run yet: nothing is pushed ([D-19](docs/DECISIONS.md#d-19--2026-11-27--a-ci-workflow-run-only-on-push)).
 - The large powers check and the other range checks run in the Lean kernel through `decide +kernel`. The largest takes 34 s, so `native_decide` is not used and the Lean compiler is not in the trusted base ([D-14](docs/DECISIONS.md#d-14--2026-11-27--the-large-powers-run-in-the-kernel-without-native_decide)).
+- rnd₆₄, the IEEE model the statements use, is proven to agree with Lean core's own binary64 model: its bit reading and its `Float.ofScientific` rounding ([D-22](docs/DECISIONS.md#d-22--2026-11-27--rnd-checked-against-lean-cores-binary64-model)).
 - The C is not verified (item 2 above).
 
 ## Prior work

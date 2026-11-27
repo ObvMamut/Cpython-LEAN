@@ -60,3 +60,10 @@ open Uscale
 #print axioms dtoa_mode3_digits_length
 #print axioms roundAt_digits_lt
 #print axioms dtoa_decpt_lt
+#print axioms CoreModel.unpack_eq_ourUnpacked
+#print axioms CoreModel.coreValue_unpack
+#print axioms CoreModel.model_ofScientific_eq_rnd64
+#print axioms CoreModel.float_ofScientific_eq_rnd64
+#print axioms CoreModel.isShortest_model_ofScientific
+#print axioms CoreModel.roundsTo_div_num_den
+#print axioms CoreModel.model_mul_roundsTo

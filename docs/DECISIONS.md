@@ -180,6 +180,15 @@ An agent that had not written Spec.lean reviewed it against dtoa.c, Python and I
 - **Lean against C: a subprocess, not linking.** `tests/lean_twin_check.c` includes `c/uscale.c` so it can reach the static functions, and writes `INPUT | answer` lines. `tools/LeanTwinDump.lean` reads the inputs under the Lean interpreter and writes its own answers. `make -C harness twins` compares the two outputs line by line. Linking compiled Lean into C would need Mathlib compiled to native code; the interpreter does about 120k cases in 26 s.
 - **Mode 3 is not faster yet.** Mode 3 computes the decimal exponent j on every call, with an exact big-integer comparison of about 2,100 bits (`decimal_exponent`, covered by `decimal_exponent_eq`). So `.2f` and `round()` run at about Gay's speed. A cheaper exact j, for example `log10_pow2` with a one-step correction, would need its own Lean twin and proof. It is left for later.
 
+### D-22 · 2026-11-27 · rnd₆₄ checked against Lean core's binary64 model
+
+The review (D-20) noted that rnd₆₄ is a model this project wrote itself. Lean core v4.36.0 has its own: `Float` is a structure around `Float.Model`, and `Float.ofScientific`, `Float.ofBits`, `*` and `/` are ordinary definitions through it. `@[extern]` swaps in C at run time only, and no axiom ties `Float` to the model. CoreModel.lean proves that the two models agree:
+- **Reading bits:** core's `unpack` gives Spec.lean's sign, `mant` and `expo` for every pattern (`unpack_eq_ourUnpacked`, `coreValue_unpack`).
+- **Rounding:** `Float.Model.ofScientific d k` and the `Float.ofScientific` literal parser round d · 10^k exactly as `rnd64` does, infinity included (`model_ofScientific_eq_rnd64`, `float_ofScientific_eq_rnd64`). The same holds for core's division and multiplication (`roundsTo_div_num_den`, `model_mul_roundsTo`).
+- **So** the shortest output reads back as the original bits through core's own parser too (`isShortest_model_ofScientific`).
+
+These theorems are about core's logical definitions, not about the C behind `@[extern]`. CoreModel.lean uses `decide +kernel` once, on the 23-entry power-of-ten table of `Float.ofScientific`'s fast path, as D-14 allows. This was a stretch item in ROADMAP.md.
+
 ## Open
 
 | Question | Decide in |

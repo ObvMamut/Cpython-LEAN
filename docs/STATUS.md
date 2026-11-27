@@ -133,7 +133,6 @@ The one remaining warning is Lake's advice to add `module` to files that import 
 
 1. **Claude.**
    - Mode 3 without the decimal exponent: one uscale call when the shift is in range, the empty result or the exact path otherwise, with its Lean twin and proof. Then rerun every suite and the benchmarks (in progress).
-   - rnd₆₄ against Lean core's `Float.Model` (stretch, in progress).
    - PR 1 as it would be sent: a patch against the pinned CPython with only mode 0's code in `Python/uscale.c`, a NEWS entry, and a draft PR description in `docs/`.
 2. **The owner, whenever there is time.** None of this blocks Claude.
    - Review the branch `autonomous`, then merge it into `main`. Start with the statements in `Spec.lean`, then the departures from Cox in PROOF.md and D-18's finding.
