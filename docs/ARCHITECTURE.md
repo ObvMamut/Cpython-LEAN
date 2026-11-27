@@ -1,0 +1,124 @@
+# Architecture
+
+## Overview
+
+```mermaid
+flowchart LR
+  P["pystrtod.c<br/>format_float_short"] --> R
+  F["floatobject.c<br/>double_round"] --> R
+  F --> S
+  A["_PyOS_ascii_strtod"] --> S
+  R{"_Py_dg_dtoa<br/>router"} -->|"mode 0"| SH["Short"]
+  R -->|"modes 2, 3<br/>n ≤ 18"| FW["FixedWidth"]
+  R -->|"modes 2, 3<br/>n > 18"| EX["Exact"]
+  S["_Py_dg_strtod<br/>Gay's code, unchanged"]
+```
+
+The replacement produces only the digit string, decpt and sign ([SPEC.md](SPEC.md)). Everything else stays as it is:
+- `_Py_dg_strtod`;
+- `_PyDtoa_Init` and `_PyDtoa_Fini`;
+- `struct _dtoa_state` and its per-interpreter pools;
+- `pystrtod.c` and `floatobject.c`.
+
+## The router
+
+`_Py_dg_dtoa` keeps its signature and becomes a thin router.
+
+1. **Special values first.** Zero, -0.0, Infinity and NaN get exactly dtoa.c's outputs (SPEC_01).
+2. **Mode 0** goes to Short.
+3. **Modes 2 and 3** compute three things in order:
+   1. The decimal exponent, j = ⌊log₁₀ x⌋.
+   2. The digit count n.
+      - Mode 2: n = ndigits, at least 1 (SPEC_02).
+      - Mode 3: n = j + 1 + ndigits. When n ≤ 0, the answer is empty or a single carried digit, and this case is handled explicitly (SPEC_03).
+   3. The path: FixedWidth if n ≤ 18, otherwise Exact.
+
+   If rounding carries up to 10^n, the result renormalizes to one digit and decpt grows by 1.
+4. **Finish.** Strip trailing zeros, set decpt and sign, and allocate the result (see [Result buffer](#result-buffer)).
+
+How j is computed is still open (M5). It must be exact, because being off by one in j changes n.
+
+## The three paths
+
+**Short (mode 0).**
+- Cox's shortest printer, built on uscale.
+- Returns the shortest digits that round trip, and the closest of those, with dtoa.c's tie rule.
+- Covered by `short_correct`.
+
+**FixedWidth (modes 2 and 3, n ≤ 18).**
+- Cox's fixed width printer.
+- Returns n correctly rounded digits, ties to even, from one uscale call.
+- Covered by `fixed_correct`.
+
+**Exact (modes 2 and 3, n > 18).**
+- This path is rare and needs no speed.
+- x = m × 2^q has a finite decimal expansion. So the digits are round_even(x × 10^s) for the right power s, computed with integers.
+- It is about 150 lines, and close to its own specification.
+- Covered by `exact_path_correct`.
+
+**How big the exact path's integers get.** The plan says "a few hundred bits". That holds for ordinary inputs, but not in the worst case.
+- Once s ≥ −q, x × 10^s is an integer and every further digit is zero. Since −q ≤ 1074, at most 1074 digits after the point, or about 767 significant digits, can be nonzero.
+- So clamp s to at most −q first. The output does not change, because trailing zeros are stripped.
+- After the clamp, the largest integer is m × 5^1074 < 2^2547, for the smallest subnormals at 1074 places.
+- A fixed buffer of 2,560 bits (40 limbs of 64 bits) is therefore enough, and the exact path needs no heap either.
+- The clamp and the bound belong inside `exact_path_correct` ([PROOF.md](PROOF.md#theorem-map)).
+
+## Result buffer
+
+- `_Py_dg_freedtoa` reads a Bigint header stored just before the string, and `_Py_dg_dtoa` allocates with `rv_alloc` ([SPEC_05](SPEC.md#spec_05-freeing)).
+- Every path therefore allocates its result through dtoa.c's `rv_alloc`. That keeps the ownership contract unchanged.
+- A NULL return still means only out of memory.
+
+## Powers of ten table
+
+1. The 128-bit table of rounded-up powers of ten is defined once, in Lean. It has fewer than 1000 entries.
+2. A Lean executable in `tools/` writes `c/uscale_pow10.h`. The header carries a "generated, do not edit" banner that names the Lean commit.
+3. CI regenerates the header and fails on any difference.
+
+So the C table equals the proven table by construction.
+
+## The 64 × 128 multiply
+
+The core step is a 64 × 128-bit multiply. It sits behind one small interface:
+
+| Toolchain | Primitive |
+|---|---|
+| GCC and Clang, 64-bit | `unsigned __int128` |
+| MSVC x64 | `_umul128` |
+| MSVC ARM64 | `__umulh` for the high half. Not in the plan, but CPython ships Windows ARM64 builds. |
+| 32-bit targets (armv7, wasm32) and any other compiler | portable 32-bit limb code |
+
+Most machines will never run the portable path. So a macro forces it on, and CI tests it separately. The macro's name is settled in M3.
+
+## Rules for the C
+
+- C11, PEP 7.
+- No heap allocation in the fast path (Short and FixedWidth). The only allocation is the result buffer.
+- No global mutable state. The table is `const`.
+- No dependence on the floating point environment. After the fields are extracted from the bits, all arithmetic is on integers.
+- `_Py_dg_dtoa`'s signature and `_Py_dg_freedtoa`'s ownership contract stay unchanged. Then `pystrtod.c` and `floatobject.c` need no edits in PR 1.
+
+## The link between Lean and C
+
+Three mechanisms tie the C to the Lean definitions. **None of them is a proof**, and every writeup says so.
+
+1. **One table.** The header is generated from Lean (above).
+2. **Same structure.** Every C function has a Lean twin with the same identifier and the same integer steps. It carries a comment naming the theorem that covers it (CLAUDE.md rule 4). `grep -rn "Lean twin:" c/` lists the whole map.
+3. **Differential testing against Lean itself.** Lean compiles its definitions to native code. The compiled Lean functions and the C functions run on the same inputs and must agree ([TESTING.md](TESTING.md#suites)). This checks the translation, separately from checking against dtoa.c.
+
+**Optional, not scheduled: CBMC.** CBMC is a bounded model checker for C. It could check the C multiply and field extraction against the Lean model over the full 64-bit input space. Starting it needs a DECISIONS entry (rule 6).
+
+## Where the code goes
+
+- Development happens in this repo, under `c/`.
+- Upstream, a new file in CPython's `Python/` holds the uscale code, and `_Py_dg_dtoa` routes to it. The file is named at PR 1.
+- The Lean proofs stay here, because CPython will not vendor Lean ([D-06](DECISIONS.md#d-06--2026-11-26--lean-stays-out-of-cpython)).
+
+## Open design questions
+
+| Question | Decided in |
+|---|---|
+| How the harness reaches `_Py_dg_dtoa`. One option is to link a pinned CPython build statically and call `Py_Initialize`, so that `_PyDtoa_Init` sets up the pools. The other is to compile dtoa.c alone, with a small shim for the interpreter state. The header declares the functions `extern`, not `PyAPI_FUNC`, so a shared libpython may not export them. | M0 |
+| How the compiled Lean code links into the C harness: `@[export]` symbols linked in, or a subprocess. | M3 |
+| An exact computation of j for modes 2 and 3. | M5 |
+| The name of the upstream C file. | PR 1 |
