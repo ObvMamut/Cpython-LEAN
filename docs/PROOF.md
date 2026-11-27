@@ -156,7 +156,7 @@ The 128-bit table of rounded-up powers of ten is defined in Lean. The large powe
 - `#print axioms` on every main theorem may show only `propext`, `Classical.choice` and `Quot.sound`.
   - If the `native_decide` route is approved, it may also show whatever axiom `native_decide` adds on the pinned toolchain, such as `Lean.ofReduceBool`. Read the names from `#print axioms` on that toolchain; don't assume them.
 - No `sorry` remains in finished theorems.
-- CI is planned to check both. Until it exists, they are checked by hand.
+- CI is planned to check both. Until it exists, `tools/check.sh` checks them by hand. It builds `lean/`, prints the axioms of every theorem listed in `tools/Axioms.lean`, scans `lean/Uscale` for `sorry`, `admit`, `axiom` and `native_decide` outside comments, and regenerates the header.
 - The two kernel checks, `checkAll_print` and `checkAll_parse`, depend only on `propext`. `native_decide` is not used anywhere.
 
 The toolchain is Lean v4.36.0 with Mathlib v4.36.0 (D-13).
