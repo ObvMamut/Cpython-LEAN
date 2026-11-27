@@ -9,6 +9,7 @@ import Uscale.ModFirst
 import Uscale.Table
 import Uscale.LargePow
 import Uscale.Interval
+import Uscale.Rnd64
 import Uscale.Router
 import Uscale.Logs
 import Uscale.Unpack
