@@ -26,7 +26,12 @@ The nightly and weekly runs start in the milestone that needs them (M3), not bef
 - Every power of two.
 - Every subnormal boundary.
 - All integers below 2⁵³ near powers of ten.
-- The known hard cases from the literature. The list is collected when the structured suite is built.
+- **The hardest cases, by exact search** (`tools/hard_cases.py`, after Paxson 1991 and Cox's modfirst). For each of the 2,098 binades, they are the doubles closest to a rounding boundary:
+  - mode 2 for n = 1 to 18;
+  - mode 3 for p from −308 to 323;
+  - mode 0's round trip midpoints, both sides, for n = 1 to 17.
+
+  Exact ties are included. That makes 314,547 cases; deciding one needs up to 123 bits of precision. The file is generated, not committed: `python3 -I tools/hard_cases.py > build/hard_cases.txt` takes about 3 s and its output is deterministic. On 27 Nov 2026 the pinned build matched an exact reference on every line, and on a separate 4,000-line sample checked by Claude.
 - For mode 3 and `round`:
   - ndigits from −308 to 323;
   - exact ties, such as 0.125 to 2 places;
