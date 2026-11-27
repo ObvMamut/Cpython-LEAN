@@ -36,7 +36,7 @@ The replacement produces only the digit string, decpt and sign ([SPEC.md](SPEC.m
    If rounding carries up to 10^n, the result renormalizes to one digit and decpt grows by 1.
 4. **Finish.** Strip trailing zeros, set decpt and sign, and allocate the result (see [Result buffer](#result-buffer)).
 
-How j is computed is still open (M5). It must be exact, because being off by one in j changes n.
+j is computed exactly by `decimal_exponent`: one big-integer comparison with a power of ten (`pow10_le`), covered by `decimal_exponent_eq`. Being off by one in j would change n. The comparison is slow, about 2,100 bits; a faster exact j is left for later ([D-21](DECISIONS.md#d-21--2026-11-27--the-c-core)).
 
 ## The three paths
 
@@ -112,7 +112,7 @@ Three mechanisms tie the C to the Lean definitions. **None of them is a proof**,
 
 1. **One table.** The header is generated from Lean (above).
 2. **Same structure.** Every C function has a Lean twin with the same identifier and the same integer steps. It carries a comment naming the theorem that covers it (CLAUDE.md rule 4). `grep -rn "Lean twin:" c/` lists the whole map.
-3. **Differential testing against Lean itself.** Lean compiles its definitions to native code. The compiled Lean functions and the C functions run on the same inputs and must agree ([TESTING.md](TESTING.md#suites)). This checks the translation, separately from checking against dtoa.c.
+3. **Differential testing against Lean itself.** The Lean twins run under the Lean interpreter, in a separate process, on the same inputs as the C, and must agree (`make -C harness twins`, [D-21](DECISIONS.md#d-21--2026-11-27--the-c-core)). This checks the translation, separately from checking against dtoa.c.
 
 **Optional, not scheduled: CBMC.** CBMC is a bounded model checker for C. It could check the C multiply and field extraction against the Lean model over the full 64-bit input space. Starting it needs a DECISIONS entry (rule 6).
 
@@ -126,8 +126,9 @@ Three mechanisms tie the C to the Lean definitions. **None of them is a proof**,
 
 | Question | Decided in |
 |---|---|
-| How the compiled Lean code links into the C harness: `@[export]` symbols linked in, or a subprocess. | M3 |
-| An exact computation of j for modes 2 and 3. | M5 |
-| The name of the upstream C file. | PR 1 |
+| The name of the upstream C file. The patches use `Python/uscale.c` for now. | PR 1 |
+| A faster exact j for mode 3 (D-21). | later |
+
+Decided in M3: the Lean twins run in a subprocess under the interpreter (D-21). Decided in M5: j by one exact comparison (D-21).
 
 Decided in M0: the harness links a pinned CPython build statically and starts an interpreter, so `_PyDtoa_Init` sets up the pools ([D-11](DECISIONS.md#d-11--2026-11-27--the-harness-links-a-pinned-cpython-build)).

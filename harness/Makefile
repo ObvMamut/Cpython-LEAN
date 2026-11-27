@@ -5,7 +5,9 @@
 #   make -C harness           build the drivers
 #   make -C harness check     run the M0 check against Python's own output
 #   make -C harness mul-test  c/uscale_mul.h against a reference, both paths
-#   make -C harness diff      c/uscale.c against _Py_dg_dtoa mode 0
+#   make -C harness diff      c/uscale.c against _Py_dg_dtoa, modes 0, 2, 3,
+#                             with both multiply paths
+#   make -C harness twins     c/uscale.c against its Lean twins
 
 # The CPython baseline. docs/SPEC.md records the same commit; keep them equal.
 CPYTHON_COMMIT := cb9d78f2b75bf2185c139c8fbd3d3c0bc03f693e
@@ -27,7 +29,8 @@ CPPFLAGS += -DPy_BUILD_CORE -I$(CPY)/Include -I$(CPY)/Include/internal \
 
 HDRS := oracle.h inputs.h
 
-.PHONY: all cpython check clean baseline-pinned mul-test mul-test-m32 diff
+.PHONY: all cpython check clean baseline-pinned mul-test mul-test-m32 diff \
+        twins
 
 all: $(OUT)/pycheck
 
@@ -46,16 +49,55 @@ CDIR        := $(ROOT)/c
 USCALE_HDRS := $(CDIR)/uscale.h $(CDIR)/uscale_mul.h $(CDIR)/uscale_pow10.h
 STRICT      := -std=c11 -Wall -Wextra -pedantic -Werror
 
+# uscale.o uses the multiply this toolchain selects; uscale_portable.o forces
+# the portable one (USCALE_PORTABLE_MUL). asserts stay on in both.
 $(OUT)/uscale.o: $(CDIR)/uscale.c $(USCALE_HDRS) | $(OUT)
 	$(CC) $(STRICT) $(CFLAGS) -I$(CDIR) -c -o $@ $(CDIR)/uscale.c
 
-$(OUT)/diffcheck: diffcheck.c oracle.c inputs.c $(HDRS) $(OUT)/uscale.o \
-                  $(CDIR)/uscale.h | baseline-pinned $(OUT)
+$(OUT)/uscale_portable.o: $(CDIR)/uscale.c $(USCALE_HDRS) | $(OUT)
+	$(CC) $(STRICT) $(CFLAGS) -DUSCALE_PORTABLE_MUL -I$(CDIR) -c -o $@ \
+	    $(CDIR)/uscale.c
+
+DIFF_DEPS := diffcheck.c oracle.c inputs.c $(HDRS) $(USCALE_HDRS)
+
+$(OUT)/diffcheck: $(DIFF_DEPS) $(OUT)/uscale.o | baseline-pinned $(OUT)
 	$(CC) $(CPPFLAGS) -I$(CDIR) $(CFLAGS) -o $@ diffcheck.c oracle.c inputs.c \
 	    $(OUT)/uscale.o $(LIBPY) $(PY_LIBS)
 
-diff: $(OUT)/diffcheck
-	$(OUT)/diffcheck
+$(OUT)/diffcheck_portable: $(DIFF_DEPS) $(OUT)/uscale_portable.o \
+                           | baseline-pinned $(OUT)
+	$(CC) $(CPPFLAGS) -DUSCALE_PORTABLE_MUL -I$(CDIR) $(CFLAGS) -o $@ \
+	    diffcheck.c oracle.c inputs.c $(OUT)/uscale_portable.o \
+	    $(LIBPY) $(PY_LIBS)
+
+# make -C harness diff DIFF_ARGS="--count 100000000 --subnormals 10000000"
+DIFF_ARGS ?=
+diff: $(OUT)/diffcheck $(OUT)/diffcheck_portable
+	$(OUT)/diffcheck $(DIFF_ARGS)
+	$(OUT)/diffcheck_portable $(DIFF_ARGS)
+
+# The C against the Lean twins themselves (docs/TESTING.md, "Lean versus
+# C"). lean_twin_check includes c/uscale.c, to reach its static functions,
+# and writes the cases with its own answers; tools/LeanTwinDump.lean, run by
+# the Lean interpreter in a separate process, answers the same cases from
+# the twins in lean/Uscale/Twins.lean; lean_twin_check then compares.
+#   make -C harness twins TWIN_ARGS="--count 100000 --seed 1"
+LAKE      ?= $(HOME)/.elan/bin/lake
+TWIN_ARGS ?=
+TWIN_DIR  := $(ROOT)/build/twins
+
+$(OUT)/lean_twin_check: $(ROOT)/tests/lean_twin_check.c inputs.c inputs.h \
+                        $(CDIR)/uscale.c $(USCALE_HDRS) | $(OUT)
+	$(CC) $(STRICT) $(CFLAGS) -I$(CDIR) -I. -o $@ \
+	    $(ROOT)/tests/lean_twin_check.c inputs.c -lm
+
+twins: $(OUT)/lean_twin_check
+	mkdir -p $(TWIN_DIR)
+	$(OUT)/lean_twin_check --gen $(TWIN_ARGS) > $(TWIN_DIR)/c.txt
+	cd $(ROOT)/lean && PATH=$(dir $(LAKE)):$$PATH $(LAKE) build -q Uscale.Twins
+	cd $(ROOT)/lean && PATH=$(dir $(LAKE)):$$PATH $(LAKE) env lean --run \
+	    ../tools/LeanTwinDump.lean $(TWIN_DIR)/c.txt > $(TWIN_DIR)/lean.txt
+	$(OUT)/lean_twin_check --compare $(TWIN_DIR)/c.txt $(TWIN_DIR)/lean.txt
 
 # The multiply: the path this toolchain selects, then the forced portable one.
 MUL_TEST_DEPS := $(ROOT)/tests/mul_test.c inputs.c inputs.h $(CDIR)/uscale_mul.h

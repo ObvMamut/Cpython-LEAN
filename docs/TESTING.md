@@ -52,6 +52,16 @@ make -C harness check     # build the drivers and run the M0 check
 build/harness/pycheck --count 100000 --seed 1   # a quicker run with another seed
 build/harness/pycheck --probe 0x8000000000000000 0 0 1e-10 3 2   # raw (digits, decpt, sign) for X MODE NDIGITS
 build/cpython/python -I tools/tie_cases.py        # the mode 0 tie rule (SPEC_01)
+
+# M3 and M5: the new C
+make -C harness mul-test                          # the multiply, native and forced portable paths
+python3 -I tools/hard_cases.py > build/hard_cases.txt   # the hard cases (3 s, deterministic)
+make -C harness diff DIFF_ARGS="--cases $PWD/build/hard_cases.txt"   # c/uscale.c vs _Py_dg_dtoa, modes 0, 2, 3, both multiply paths
+make -C harness diff DIFF_ARGS="--count 100000000 --subnormals 10000000"   # the big random run
+make -C harness twins                             # c/uscale.c vs the Lean twins, under the Lean interpreter
+tools/cpython_uscale.sh test                      # patched CPython, mode 0 routed (PR 1): the float test subset
+USCALE_MODES=023 tools/cpython_uscale.sh fulltest -j16   # modes 0, 2 and 3 routed (PR 2): the whole suite
+build/cpython/python -I bench/bench_format.py     # timings, one interpreter at a time (bench/compare.py)
 ```
 
 `build/` is ignored by git. `harness/Makefile` refuses to build against a checkout that is not at the pinned commit.
@@ -64,6 +74,12 @@ build/cpython/python -I tools/tie_cases.py        # the mode 0 tie rule (SPEC_01
 | `harness/inputs.c` | A seeded splitmix64 generator of random bit patterns, plus about 21,000 structured inputs, negatives included. The full structured suite is M3's job. |
 | `harness/pycheck.c` | The M0 check, described below. |
 | `tools/tie_cases.py` | An exact rational check of the mode 0 tie rule ([SPEC_01](SPEC.md#spec_01-mode-0)). |
+| `harness/diffcheck.c` | The new C against `_Py_dg_dtoa`, byte for byte, in modes 0, 2 and 3: structured inputs with an ndigits sweep (every `round()` n from −308 to 323, the clamp), boundaries, random patterns, random subnormals, and `--cases` files, each line also negated. A negative return or a malformed result counts as a mismatch. |
+| `tests/lean_twin_check.c`, `tools/LeanTwinDump.lean` | The C against the Lean twins, from `unpack64` to the router, through the Lean interpreter ([D-21](DECISIONS.md#d-21--2026-11-27--the-c-core)). |
+| `tools/hard_cases.py` | The hardest printing cases for every binade, by exact search. |
+| `tests/mul_test.c` | `c/uscale_mul.h` against a reference built from 16-bit pieces. |
+| `tests/py_format_diff.py` | Python-level output, `repr`, `str`, `e`/`f`/`g`/`%` and `round`, written to a file on each interpreter, for a byte comparison of the baseline with the patched build. |
+| `tools/cpython_uscale.sh` | Builds the pinned CPython with the router patches applied, then runs its tests. |
 
 ### The M0 check
 

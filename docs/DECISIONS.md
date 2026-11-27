@@ -169,6 +169,17 @@ An agent that had not written Spec.lean reviewed it against dtoa.c, Python and I
   - SPEC.md's SPEC_02 row now says max(1, ndigits) digits before the zeros are stripped.
 - **Already fixed** by the time the review finished: SpecCheck uses the proven reference (SpecRef.lean), and the README status was stale.
 
+### D-21 · 2026-11-27 · The C core
+
+`c/uscale.c` is translated from the twins in Twins.lean, Router.lean, Router23.lean and Exact.lean. Each of its 54 functions names its twin and the theorem that covers it.
+- **A second entry point:** `uscale_dtoa_fixed(x, mode, ndigits, buf, bufsize, decpt)` for modes 2 and 3, exported as `_Py_uscale_dtoa_fixed`. `tools/dtoa_router_modes23.patch` routes those modes to it, on top of the mode 0 patch: that is PR 2.
+- **No undefined or implementation-defined arithmetic.** The logarithm twins divide by a power of two with floor rounding, through an explicit `floor_div_pow2`, never a right shift of a negative int. Mode 2's place j + 1 − ndigits is computed in `int64_t`, because with ndigits near INT_MAX it falls below INT_MIN.
+- **Compile-time checks** that `double` has 64 bits and `int` 32, as negative-size array typedefs (MSVC has no `_Static_assert` in CPython's build). The 32-bit `int` is what Spec.lean's clamp assumes (D-20).
+- **The exact path's integers** are 81 limbs of 32 bits on the stack. 80 limbs hold the 2,560 bits that `exact_calls_fit` allows, and the 81st holds intermediates. 32-bit limbs keep every product and quotient in a `uint64_t` on every compiler. Division is plain long division, bit by bit; this path needs no speed. Every big-integer operation checks its capacity and returns −1 rather than overflow; the theorem says that never happens.
+- **The fallback to Gay's code stays until PR 3.** The router calls Gay's code if the new code returns a negative value. The finished core never does: diffcheck counts a negative return as a mismatch, so the fallback hides nothing in testing. It costs one branch, and Gay's code is still in the file until PR 3 deletes it. PR 3 removes the fallback along with that code.
+- **Lean against C: a subprocess, not linking.** `tests/lean_twin_check.c` includes `c/uscale.c` so it can reach the static functions, and writes `INPUT | answer` lines. `tools/LeanTwinDump.lean` reads the inputs under the Lean interpreter and writes its own answers. `make -C harness twins` compares the two outputs line by line. Linking compiled Lean into C would need Mathlib compiled to native code; the interpreter does about 120k cases in 26 s.
+- **Mode 3 is not faster yet.** Mode 3 computes the decimal exponent j on every call, with an exact big-integer comparison of about 2,100 bits (`decimal_exponent`, covered by `decimal_exponent_eq`). So `.2f` and `round()` run at about Gay's speed. A cheaper exact j, for example `log10_pow2` with a one-step correction, would need its own Lean twin and proof. It is left for later.
+
 ## Open
 
 | Question | Decide in |

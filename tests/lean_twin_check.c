@@ -1,0 +1,401 @@
+/* tests/lean_twin_check.c: c/uscale.c against its Lean twins
+ * (docs/TESTING.md, "Lean versus C"; docs/ARCHITECTURE.md, "The link
+ * between Lean and C", mechanism 3).
+ *
+ * This checks the translation, separately from the comparison with dtoa.c:
+ * each C function and its Lean twin get the same inputs and must give the
+ * same outputs.
+ *
+ *   lean_twin_check --gen [--count N] [--seed S] > c.txt
+ *       writes the cases, one per line, as "INPUT | C-ANSWER"
+ *   lake env lean --run ../tools/LeanTwinDump.lean c.txt > lean.txt
+ *       (from lean/) answers each INPUT from the twins, "INPUT | ANSWER"
+ *   lean_twin_check --compare c.txt lean.txt
+ *       compares the answers line by line, and counts by kind
+ *
+ * make -C harness twins runs the three steps. The Lean side runs in the
+ * Lean interpreter in its own process, reading the twins' compiled
+ * definitions from lean/.lake/build: linking compiled Lean into this
+ * program would need Mathlib's native code too, since the twins import it.
+ *
+ * The kinds of case, by the letter that starts the line:
+ *   K b          unpack64 b                        -> m e
+ *   L x          log10_pow2 x, log2_pow10 x, skewed x
+ *   P e p        prescale e p (log2_pow10 p)       -> hi lo s
+ *   U x hi lo s  uscale x <hi, lo, s>, any words, 1 <= s <= 63
+ *   N u d        u_floor u, u_round u, u_ceil u, u_nudge u 1, u_nudge u -1,
+ *                u_nudge u 0, u_div u 10, u_div u d
+ *   T x p        trim_zeros x p                    -> d k
+ *   S b          short_digits b                    -> d k
+ *   F b n        fixed_width b n                   -> d k
+ *   J b          decimal_exponent b                -> j
+ *   R m q k      exact_round m q k                 -> the integer
+ *   E b k        exact_path b k                    -> "digits" k
+ *   D b mode nd  dtoa b mode nd, the router twin   -> "digits" decpt sign
+ * Bit patterns are 0x followed by 16 hex digits; every other number is
+ * decimal. For D the C side is the router as tools/dtoa_router.patch and
+ * tools/dtoa_router_modes23.patch make it, on finite nonzero b of either
+ * sign: the sign is bit 63, the digits and decpt come from the core on |x|.
+ *
+ * Test code, not the implementation: no Lean twin of its own. */
+#include <inttypes.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "inputs.h"
+#include "uscale.c"
+
+/* ---- Generating the inputs ---- */
+
+static uint64_t
+rnd(uint64_t *r)
+{
+    return rng_next(r);
+}
+
+/* A positive finite nonzero pattern, from a mix of input classes. */
+static uint64_t
+pick_positive(uint64_t *r)
+{
+    uint64_t b;
+
+    switch (rnd(r) % 8) {
+    case 0:                                     /* subnormal */
+        b = rnd(r) & ((UINT64_C(1) << 52) - 1);
+        break;
+    case 1:                                     /* power of two, +-1 ulp */
+        b = (uint64_t)rng_range(r, 0, 2046) << 52;
+        b += (uint64_t)rng_range(r, 0, 2);
+        b -= b >= 2 ? 1 : 0;
+        break;
+    case 2:                                     /* a small integer */
+        b = double_to_bits((double)(rnd(r) % 100000000));
+        break;
+    case 3: {                                   /* near a power of ten */
+        char buf[32];
+
+        snprintf(buf, sizeof buf, "1e%d", rng_range(r, -323, 308));
+        b = double_to_bits(strtod(buf, NULL)) + (uint64_t)rng_range(r, 0, 4);
+        b -= 2;
+        break;
+    }
+    default:                                    /* uniform */
+        b = rnd(r) & 0x7fffffffffffffffu;
+        break;
+    }
+    if (b == 0 || b >= UINT64_C(0x7ff0000000000000)) {
+        b = UINT64_C(0x3ff0000000000000);       /* 1.0 */
+    }
+    return b;
+}
+
+static int
+pick_ndigits(uint64_t *r, int mode, uint64_t b)
+{
+    int j;
+
+    if (rnd(r) % 64 == 0) {
+        static const int extreme[] = {
+            INT_MIN, -(INT_MAX - 1024) - 1, -(INT_MAX - 1024), -1100, -400,
+            -330, 1100, 5000, INT_MAX - 1025, INT_MAX - 1024, INT_MAX,
+        };
+        return extreme[rnd(r) % (sizeof extreme / sizeof extreme[0])];
+    }
+    if (mode == 2) {
+        return rnd(r) % 4 ? rng_range(r, -2, 20) : rng_range(r, 19, 800);
+    }
+    decimal_exponent(b, &j);
+    switch (rnd(r) % 4) {
+    case 0:
+        return rng_range(r, 0, 20);
+    case 1:
+        return rng_range(r, -308, 323);
+    case 2:
+        return -j - 1 + rng_range(r, -3, 22);   /* where the digits are */
+    default:
+        return rng_range(r, 21, 1100);
+    }
+}
+
+static void
+put_digits(const char *s, int n)
+{
+    printf("\"%.*s\"", n, s);
+}
+
+static void
+gen(unsigned long long count, uint64_t seed)
+{
+    uint64_t r = seed;
+    size_t nstruct;
+    double *xs = structured_inputs(&nstruct);
+
+    if (xs == NULL) {
+        fprintf(stderr, "lean_twin_check: out of memory\n");
+        exit(2);
+    }
+
+    /* K: unpack64 on any nonzero pattern, infinities and NaNs too. */
+    for (unsigned long long i = 0; i < count / 50; i++) {
+        uint64_t b = i % 2 ? rnd(&r) : pick_positive(&r) | (rnd(&r) << 63);
+        uint64_t m;
+        int e;
+
+        if ((b & 0x7fffffffffffffffu) == 0) {
+            continue;
+        }
+        unpack64(b, &m, &e);
+        printf("K 0x%016" PRIx64 " | %" PRIu64 " %d\n", b, m, e);
+    }
+
+    /* L: the logarithms, past the ranges where they are exact. */
+    for (int x = -1700; x <= 1700; x++) {
+        printf("L %d | %d %d %d\n", x, log10_pow2(x), log2_pow10(x),
+               skewed(x));
+    }
+
+    /* P: every table entry, at a random e. */
+    for (int p = USCALE_POW10_MIN; p <= USCALE_POW10_MAX; p++) {
+        int e = rng_range(&r, -1137, 960);
+        struct uscale_scaler c = prescale(e, p, log2_pow10(p));
+
+        printf("P %d %d | %" PRIu64 " %" PRIu64 " %d\n", e, p, c.hi, c.lo,
+               c.s);
+    }
+
+    /* U: the word code on arbitrary words; small s reaches the slow path. */
+    for (unsigned long long i = 0; i < count / 10; i++) {
+        struct uscale_scaler c;
+        uint64_t x = rnd(&r);
+
+        c.hi = rnd(&r);
+        c.lo = rnd(&r);
+        c.s = i % 2 ? rng_range(&r, 1, 63) : rng_range(&r, 1, 3);
+        if (i % 7 == 0) {
+            c.lo = i % 14 ? 0 : ~UINT64_C(0);
+        }
+        printf("U %" PRIu64 " %" PRIu64 " %" PRIu64 " %d | %" PRIu64 "\n",
+               x, c.hi, c.lo, c.s, uscale(x, c));
+    }
+
+    /* N: the unrounded methods. */
+    for (unsigned long long i = 0; i < count / 50; i++) {
+        uint64_t u = rnd(&r) >> (1 + rnd(&r) % 63);
+        uint64_t d = 1 + rnd(&r) % 1000;
+
+        printf("N %" PRIu64 " %" PRIu64 " | %" PRIu64 " %" PRIu64 " %" PRIu64
+               " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+               "\n", u, d, u_floor(u), u_round(u), u_ceil(u), u_nudge(u, 1),
+               u_nudge(u, -1), u_nudge(u, 0), u_div(u, 10), u_div(u, d));
+    }
+
+    /* T: trimZeros on c * 10^z, z <= 16. */
+    for (unsigned long long i = 0; i < count / 50; i++) {
+        int z = rng_range(&r, 0, 16);
+        uint64_t c = 1 + rnd(&r) % (UINT64_MAX / pow10_u64(z));
+        int p = rng_range(&r, -400, 400);
+        struct uscale_dk t;
+
+        if (c % 10 == 0) {
+            c++;
+        }
+        t = trim_zeros(c * pow10_u64(z), p);
+        printf("T %" PRIu64 " %d | %" PRIu64 " %d\n", c * pow10_u64(z), p,
+               t.d, t.k);
+    }
+
+    /* S: Short on the structured inputs and on random ones. */
+    for (size_t i = 0; i < nstruct; i += 2) {
+        uint64_t b = double_to_bits(xs[i]) & 0x7fffffffffffffffu;
+        struct uscale_dk t;
+
+        if (b == 0 || b >= UINT64_C(0x7ff0000000000000)) {
+            continue;
+        }
+        t = short_digits(b);
+        printf("S 0x%016" PRIx64 " | %" PRIu64 " %d\n", b, t.d, t.k);
+    }
+    for (unsigned long long i = 0; i < count / 5; i++) {
+        uint64_t b = pick_positive(&r);
+        struct uscale_dk t = short_digits(b);
+
+        printf("S 0x%016" PRIx64 " | %" PRIu64 " %d\n", b, t.d, t.k);
+    }
+
+    /* F: FixedWidth for every n. */
+    for (unsigned long long i = 0; i < count / 10; i++) {
+        uint64_t b = pick_positive(&r);
+        int n = rng_range(&r, 1, 18);
+        struct uscale_dk t = fixed_width(b, n);
+
+        printf("F 0x%016" PRIx64 " %d | %" PRIu64 " %d\n", b, n, t.d, t.k);
+    }
+
+    /* J: the decimal exponent. */
+    for (unsigned long long i = 0; i < count / 25; i++) {
+        uint64_t b = pick_positive(&r);
+        int j;
+
+        decimal_exponent(b, &j);
+        printf("J 0x%016" PRIx64 " | %d\n", b, j);
+    }
+
+    /* R: exact_round at the places the router uses, [min(0, q), 309]. */
+    for (unsigned long long i = 0; i < count / 50; i++) {
+        uint64_t m = rnd(&r) >> rng_range(&r, 11, 63);
+        int q = rng_range(&r, -1074, 971);
+        int k = rng_range(&r, q < 0 ? q : 0, 309);
+        struct uscale_big d;
+        char buf[USCALE_FIXED_BUFSIZE + 64];
+        int n;
+
+        if (exact_round(&d, m, q, k) < 0
+            || (n = big_digit_string(&d, buf, sizeof buf)) < 0)
+        {
+            fprintf(stderr, "lean_twin_check: exact_round failed\n");
+            exit(2);
+        }
+        printf("R %" PRIu64 " %d %d | %s\n", m, q, k, n ? buf : "0");
+    }
+
+    /* E: the exact path, k at or below j - 18 as the router has it. */
+    for (unsigned long long i = 0; i < count / 50; i++) {
+        uint64_t b = pick_positive(&r);
+        char buf[USCALE_FIXED_BUFSIZE];
+        int j, k, n;
+        int64_t kin;
+
+        decimal_exponent(b, &j);
+        kin = j - 18 - rng_range(&r, 0, 1200);
+        n = exact_path(b, kin, buf, sizeof buf, &k);
+        if (n < 0) {
+            fprintf(stderr, "lean_twin_check: exact_path failed\n");
+            exit(2);
+        }
+        printf("E 0x%016" PRIx64 " %" PRId64 " | ", b, kin);
+        put_digits(buf, n);
+        printf(" %d\n", k);
+    }
+
+    /* D: the router, modes 0, 2 and 3, either sign. */
+    for (unsigned long long i = 0; i < count / 2; i++) {
+        uint64_t mag = pick_positive(&r);
+        uint64_t b = mag | (rnd(&r) << 63);
+        int mode = (int)(i % 3 == 0 ? 0 : i % 3 == 1 ? 2 : 3);
+        int nd = mode == 0 ? 0 : pick_ndigits(&r, mode, mag);
+        char buf[USCALE_FIXED_BUFSIZE];
+        double ax = bits_to_double(mag);
+        int decpt, n;
+
+        n = mode == 0 ? uscale_dtoa_short(ax, buf, &decpt)
+                      : uscale_dtoa_fixed(ax, mode, nd, buf, sizeof buf,
+                                          &decpt);
+        if (n < 0) {
+            fprintf(stderr, "lean_twin_check: the core failed\n");
+            exit(2);
+        }
+        printf("D 0x%016" PRIx64 " %d %d | ", b, mode, nd);
+        put_digits(buf, n);
+        printf(" %d %d\n", decpt, (int)(b >> 63));
+    }
+    free(xs);
+}
+
+/* ---- Comparing ---- */
+
+#define LINE_MAX_LEN 4096
+#define KINDS "KLPUNTSFJRED"
+
+static int
+compare(const char *cpath, const char *lpath)
+{
+    FILE *cf = fopen(cpath, "r"), *lf = fopen(lpath, "r");
+    char cl[LINE_MAX_LEN], ll[LINE_MAX_LEN];
+    unsigned long long total[sizeof KINDS] = {0}, bad[sizeof KINDS] = {0};
+    unsigned long long lineno = 0, nbad = 0;
+    int shown = 0;
+
+    if (cf == NULL || lf == NULL) {
+        fprintf(stderr, "lean_twin_check: cannot open the files\n");
+        return 2;
+    }
+    for (;;) {
+        char *a = fgets(cl, sizeof cl, cf);
+        char *b = fgets(ll, sizeof ll, lf);
+        const char *kind;
+        size_t ki;
+
+        if (a == NULL || b == NULL) {
+            if (a != NULL || b != NULL) {
+                printf("lean_twin_check: the files differ in length at "
+                       "line %llu\n", lineno + 1);
+                return 1;
+            }
+            break;
+        }
+        lineno++;
+        kind = strchr(KINDS, cl[0]);
+        if (cl[0] == '\0' || kind == NULL) {
+            printf("lean_twin_check: line %llu: unknown kind\n", lineno);
+            return 2;
+        }
+        ki = (size_t)(kind - KINDS);
+        total[ki]++;
+        if (strcmp(cl, ll) != 0) {
+            bad[ki]++;
+            nbad++;
+            if (shown++ < 20) {
+                printf("MISMATCH line %llu\n  C     %s  Lean  %s", lineno,
+                       cl, ll);
+            }
+        }
+    }
+    fclose(cf);
+    fclose(lf);
+    printf("lean_twin_check: %llu cases\n%-6s %10s %10s\n", lineno, "kind",
+           "cases", "mismatches");
+    for (size_t i = 0; i < sizeof KINDS - 1; i++) {
+        printf("%-6c %10llu %10llu\n", KINDS[i], total[i], bad[i]);
+    }
+    if (nbad) {
+        printf("lean_twin_check: FAIL, %llu mismatches\n", nbad);
+        return 1;
+    }
+    printf("lean_twin_check: OK, the C and the Lean twins agree on every "
+           "case\n");
+    return 0;
+}
+
+int
+main(int argc, char **argv)
+{
+    unsigned long long count = 100000;
+    uint64_t seed = 20261127;
+
+    if (argc == 4 && strcmp(argv[1], "--compare") == 0) {
+        return compare(argv[2], argv[3]);
+    }
+    if (argc >= 2 && argc % 2 == 0 && strcmp(argv[1], "--gen") == 0) {
+        int ok = 1;
+
+        for (int i = 2; i + 1 < argc; i += 2) {
+            if (strcmp(argv[i], "--count") == 0) {
+                count = strtoull(argv[i + 1], NULL, 10);
+            }
+            else if (strcmp(argv[i], "--seed") == 0) {
+                seed = strtoull(argv[i + 1], NULL, 10);
+            }
+            else {
+                ok = 0;
+            }
+        }
+        if (ok) {
+            gen(count, seed);
+            return 0;
+        }
+    }
+    fprintf(stderr,
+            "usage: lean_twin_check --gen [--count N] [--seed S]\n"
+            "       lean_twin_check --compare C_FILE LEAN_FILE\n");
+    return 2;
+}
