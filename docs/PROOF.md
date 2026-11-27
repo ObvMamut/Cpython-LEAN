@@ -71,8 +71,9 @@ The estimates are in evenings of about 3 hours. They are guesses until M1 calibr
 | `large_pow_print`, `large_pow_parse` | the per-entry check for p from 28 to 400 in absolute value | computation through modfirst | 3, plus kernel time | M2; kernel 34 s | proven 27 Nov 2026 |
 | `pmNat_eq`, `pm_lt_two_pow_128` | the table: integer entries equal ⌈10^p / 2^pe⌉ and fit in 128 bits | deductive, plus a kernel check | (in M2) | M2 | proven 27 Nov 2026 |
 | `scale_correct_print`, `scale_correct_parse` | Theorem 1: Scale is correct for \|p\| ≤ 400 | combines the rows above | (in M2) | M2 | proven 27 Nov 2026 |
-| `short_correct : ShortCorrect short_digits` | Cox's prose argument only | a new proof, the novel part | 10 to 15 | | in progress (M3) |
-| `fixed_correct : FixedCorrect fixed_width` | prose in Cox | deductive | 5 | M3, with uscale exact | exact level proven 27 Nov 2026 (`fixed_correct_q`, FixedWidth over `uscaleQ`); the word-level twin waits for the fast uscale |
+| `uscale_correct`, `uscale_correct_of_shiftOk` | the optimized uscale ("has the same effect") | deductive, plus the kernel check `checkFast` | (not planned) | M3 | proven 27 Nov 2026. Needs an upper bound that Theorem 1 does not give (D-18). FastRange.lean checks the p and s range for every e |
+| `short_correct : ShortCorrect short_digits` | Cox's prose argument only | a new proof, the novel part | 10 to 15 | M3; about 2 h of agent time | exact level proven 27 Nov 2026: `short_q_unpack_correct`, Short over `uscaleQ` (ShortCore.lean, Short.lean). The word-level glue to `short_digits` is next |
+| `fixed_correct : FixedCorrect fixed_width` | prose in Cox | deductive | 5 | M3, with uscale exact | exact level proven 27 Nov 2026 (`fixed_correct_q`, FixedWidth over `uscaleQ`); the word-level glue to `fixed_width` is next |
 | `exact_path_correct` | none | close to the definition; includes the size bound in [ARCHITECTURE.md](ARCHITECTURE.md#the-three-paths) | 2 | M3 | proven 27 Nov 2026, with `exact_calls_fit` (every exact rounding fits in 2560 bits) and `decimal_exponent_eq` (the exact j) |
 | `dtoa_mode0_correct`, `dtoa_mode2_correct`, `dtoa_mode3_correct` (the router) | none | deductive | 2 to 3 | M3 | mode 0: `dtoa_mode0_correct_of_short`, given any `ShortCorrect` printer. Modes 2 and 3: `dtoa_mode2_correct_q` and `dtoa_mode3_correct_q`, proven 27 Nov 2026 for the router over `fixed_width_q` |
 | `rnd64_eq_some_iff`, `rnd64_convex`, `isShortest_unique` | none (the IEEE model) | deductive | (not planned) | M1 | proven 27 Nov 2026. rnd₆₄ equals the round trip interval, and `IsShortest` has at most one solution, so `Mode0Spec` determines the output |
@@ -151,7 +152,14 @@ The 128-bit table of rounded-up powers of ten is defined in Lean. The large powe
 - `pm p = ⌈10^p / 2^pe⌉` is defined over ℚ through `Int.clog`.
 - `pmNat p` computes the same entry with naturals and `Nat.log2`, which the kernel evaluates with GMP. `pmNat_eq` proves pmNat p = pm p for every p.
 - `two_pow_127_le_pm` holds for every p. `pm_lt_two_pow_128` holds for \|p\| ≤ 400 and is checked by the kernel. pm < 2^128 is not automatic, because the ceiling of a value just under 2^128 could reach it.
-- `tools/ExportPow10.lean` prints `pmNat` for p ∈ [−400, 400] into `c/uscale_pow10.h` as `{hi, lo}` pairs. Every entry was cross-checked against a separate exact computation in Python, with 0 mismatches.
+- `tools/ExportPow10.lean` prints `pmHi` and `pmLo` for p ∈ [−400, 400] into `c/uscale_pow10.h` as `{hi, lo}` pairs, with pm = hi · 2^64 − lo (D-18). `pmNat_add_pmLo`, `pmLo_lt`, `two_pow_63_le_pmHi` and `pmHi_lt` give the word bounds. Every entry was cross-checked against a separate exact computation in Python, with 0 mismatches (rerun 27 Nov 2026 on the new form: 801 entries, 0 bad).
+
+## The fast uscale
+
+`uscale_correct` (Fast.lean) proves that Cox's optimized word-level uscale returns the exact unrounded value ⟨x · 2^e · 10^p⟩. It covers 2^62 ≤ x < 2^64 with 2^9 ∣ x, |p| ≤ 400, lp = pe p + 127 and 1 ≤ s ≤ 63. FastRange.lean shows that every exponent Short and FixedWidth produce meets the p and s bounds, with kernel checks over every e.
+- `uscale_word`: plain arithmetic on ℕ for the word code, given that R = x · pm mod 2^N avoids two bad bands.
+- `uscale_eq_of_inner`: Cox's carry argument, with a fixed 64-bit bottom.
+- The bands are excluded for 28 ≤ |p| ≤ 400 by `checkFast`, a kernel check, and for |p| ≤ 27 by `lowR_spacing`. `checkFast` is new: Theorem 1's middle ≠ 1 does not cover the upper band (D-18).
 
 ## Trust base
 

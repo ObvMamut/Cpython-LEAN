@@ -19,3 +19,7 @@ import Uscale.Exact
 import Uscale.Router23
 import Uscale.ShortCore
 import Uscale.Short
+import Uscale.FastTable
+import Uscale.Fast
+import Uscale.FastRange
+import Uscale.Twins

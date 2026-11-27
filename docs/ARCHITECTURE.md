@@ -77,11 +77,11 @@ How j is computed is still open (M5). It must be exact, because being off by one
 
 So the C table equals the proven table by construction.
 
-**Done in M2.** The parts that M3 may still change are marked *provisional*.
+**Done in M2, settled in M3 ([D-18](DECISIONS.md#d-18--2026-11-27--the-tables-c-form-and-pe-from-a-formula)).**
 - **How to regenerate.** Run `tools/export_pow10.sh`. It runs `tools/ExportPow10.lean` through Lake and stamps the commit in the banner, marked `-dirty` when `lean/` has uncommitted changes.
-- **Range** *(provisional)*: p ∈ [−400, 400], 801 entries. That is the range the proof covers. Cox's Go table needs [−343, 341], so M3 can trim it.
-- **Format** *(provisional)*: `uscale_pow10[p - USCALE_POW10_MIN] = {hi, lo}`, with pm = hi · 2^64 + lo. Cox's fast uscale stores hi · 2^64 − lo instead. If the C uses that form, the Lean twin of the fast uscale and its proof have to follow.
-- **pe is not exported.** The C needs pe(p) for the shift. Whether it comes from a formula or a second table is decided in M3, and either way it needs a Lean twin.
+- **Range**: p ∈ [−400, 400], 801 entries. That is the range the proofs cover. Cox's Go table needs [−343, 341]; trimming it is a later size optimization.
+- **Format**: `uscale_pow10[p - USCALE_POW10_MIN] = {hi, lo}`, with pm = hi · 2^64 − lo and hi = ⌈pm / 2^64⌉, Cox's form for the optimized uscale. Lean twins `pmHi` and `pmLo` (lean/Uscale/FastTable.lean).
+- **pe is a formula, not a table.** The C computes lp = ⌊log₂ 10^p⌋ as `log2_pow10(p)` = (p · 108853) >> 15, and the shift s = −(e + lp + 3). `pe_eq_log2_pow10` covers it.
 - **No CI yet**, so step 3 is not automatic.
 
 ## The 64 × 128 multiply

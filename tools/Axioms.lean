@@ -31,3 +31,11 @@ open Uscale
 #print axioms dtoa_mode3_correct_q
 #print axioms short_q_correct
 #print axioms short_q_unpack_correct
+#print axioms uscale_correct
+#print axioms uscale_correct_small
+#print axioms uscale_correct_of_shiftOk
+#print axioms fixed_shiftOk
+#print axioms short_shiftOk_normal
+#print axioms short_shiftOk_skewed
+#print axioms short_shiftOk_subnormal
+#print axioms pmHi_lt

@@ -139,6 +139,15 @@ Claude wrote `lean/Uscale/Spec.lean` under D-15. The owner has not reviewed it y
 - **No special compile rule.** The new file reads the double with `memcpy`, so it does not need dtoa.o's `-fno-strict-aliasing`.
 - **`tools/cpython_uscale.sh`** builds a patched copy of the baseline in `build/cpython-uscale` and runs a test subset or the whole suite.
 
+### D-18 · 2026-11-27 · The table's C form, and pe from a formula
+
+- **Format.** `uscale_pow10[p - USCALE_POW10_MIN] = {hi, lo}` now means pm = hi · 2^64 − lo, with hi = ⌈pm / 2^64⌉. That is Cox's form, which his optimized uscale needs: the fast path reads hi alone, and the fix-up subtracts x · lo. The Lean twins are `pmHi` and `pmLo` (FastTable.lean). The M2 form, hi · 2^64 + lo, is gone.
+- **Range.** Kept at p ∈ [−400, 400], the range the proofs cover. Short and FixedWidth use less, so trimming the table is a later size optimization. It needs no proof, only a narrower `hiFits` and `checkFast`.
+- **pe from a formula, not a table.** The C computes lp = ⌊log₂ 10^p⌋ as `log2_pow10(p)` = (p · 108853) >> 15, and the shift as s = −(e + lp + 3). `pe_eq_log2_pow10` proves pe p = log2_pow10 p − 127 for |p| ≤ 642.
+- **A finding about Cox's fix-up.** Cox proves the unoptimized uscale and says the optimized fix-up "has the same effect". On our inputs it does, but Theorem 1's middle ≠ 1 is not enough on its own to show it. The fix-up drops the borrow out of the low word of x · lo, and it reads mid − mid2 = 1 as "not sticky". Both are right only if the bits below the result also stay at least 2^64 away from the top. With R = x · pm mod 2^N and N = s + 129, that means R ≤ 2^N − 2^64. M2's `checkEntry` bounds only the other side. So FastTable.lean adds `checkFast`, an upper bound on the same quantity for 28 ≤ |p| ≤ 400, checked by the kernel in about 18 s. For |p| ≤ 27, `lowR_spacing` gives the upper bound. The result is `uscale_correct` in Fast.lean. This is worth telling Cox; it is not a bug in his code.
+
+## Open
+
 | Question | Decide in |
 |---|---|
 | The licence for this repository. It is public on GitHub since 27 Nov 2026 without one, so all rights are reserved by default. | now |
