@@ -71,10 +71,12 @@ The estimates are in evenings of about 3 hours. They are guesses until M1 calibr
 | `large_pow_print`, `large_pow_parse` | the per-entry check for p from 28 to 400 in absolute value | computation through modfirst | 3, plus kernel time | M2; kernel 34 s | proven 27 Nov 2026 |
 | `pmNat_eq`, `pm_lt_two_pow_128` | the table: integer entries equal ⌈10^p / 2^pe⌉ and fit in 128 bits | deductive, plus a kernel check | (in M2) | M2 | proven 27 Nov 2026 |
 | `scale_correct_print`, `scale_correct_parse` | Theorem 1: Scale is correct for \|p\| ≤ 400 | combines the rows above | (in M2) | M2 | proven 27 Nov 2026 |
-| `short_correct : ShortCorrect short_digits` | Cox's prose argument only | a new proof, the novel part | 10 to 15 | | not started |
-| `fixed_correct : FixedCorrect fixed_width` | prose in Cox | deductive | 5 | | not started |
-| `exact_path_correct` | none | close to the definition; includes the size bound in [ARCHITECTURE.md](ARCHITECTURE.md#the-three-paths) | 2 | | not started |
-| `dtoa_mode0_correct`, `dtoa_mode2_correct`, `dtoa_mode3_correct` (the router) | none | deductive | 2 to 3 | | stated in `Spec.lean`; not started |
+| `short_correct : ShortCorrect short_digits` | Cox's prose argument only | a new proof, the novel part | 10 to 15 | | in progress (M3) |
+| `fixed_correct : FixedCorrect fixed_width` | prose in Cox | deductive | 5 | M3, with uscale exact | exact level proven 27 Nov 2026 (`fixed_correct_q`, FixedWidth over `uscaleQ`); the word-level twin waits for the fast uscale |
+| `exact_path_correct` | none | close to the definition; includes the size bound in [ARCHITECTURE.md](ARCHITECTURE.md#the-three-paths) | 2 | M3 | proven 27 Nov 2026, with `exact_calls_fit` (every exact rounding fits in 2560 bits) and `decimal_exponent_eq` (the exact j) |
+| `dtoa_mode0_correct`, `dtoa_mode2_correct`, `dtoa_mode3_correct` (the router) | none | deductive | 2 to 3 | M3 | mode 0: `dtoa_mode0_correct_of_short`, given any `ShortCorrect` printer. Modes 2 and 3: `dtoa_mode2_correct_q` and `dtoa_mode3_correct_q`, proven 27 Nov 2026 for the router over `fixed_width_q` |
+| `rnd64_eq_some_iff`, `rnd64_convex`, `isShortest_unique` | none (the IEEE model) | deductive | (not planned) | M1 | proven 27 Nov 2026. rnd₆₄ equals the round trip interval, and `IsShortest` has at most one solution, so `Mode0Spec` determines the output |
+| `log10_pow2_eq`, `log2_pow10_eq`, `skewed_eq`, `pe_eq_log2_pow10`, `unpack64_correct` | Cox's helpers | kernel checks over ranges | (not planned) | M3 | proven 27 Nov 2026, on [−1650, 1650], [−642, 642] and [−2936, 2936] |
 
 **Totals:**
 - The uscale theorems, the first eight rows, were estimated at 29 to 33 evenings. That is M2's work, and it is done.

@@ -4,6 +4,40 @@ Update this at the end of every session ([CLAUDE.md](../CLAUDE.md#how-a-session-
 
 ## Now
 
+**M1 is done** (27 Nov 2026, night). Claude wrote `lean/Uscale/Spec.lean` under D-15, and it is still a draft for the owner to review ([D-16](DECISIONS.md#d-16--2026-11-27--the-shape-of-speclean) lists its choices).
+- **Checked against CPython before proving.** `tools/spec_check.sh` computes reference outputs from `Spec.lean`'s definitions and compares them with the pinned build's own `_Py_dg_dtoa`. The cases are 30 edge floats in modes 0, 2 and 3 over many ndigits, every power of two, exact-tie families, and 20,000 random patterns. Eight mutated specs each differ from dtoa:
+  - rnd₆₄ ties away from zero;
+  - mode 0 ties to odd;
+  - mode 0 rounding to L digits instead of taking the closest;
+  - mode 3 ties away from zero;
+  - mode 3 empty decpt off by one;
+  - mode 2 without max(1, ·);
+  - mode 3 without the clamp;
+  - mode 2 ties away from zero.
+
+  So the cases exercise each of those parts. The mode 0 reference is a bounded search, sound by `rnd64_convex`. Nothing in Lean ties it to `IsShortest` yet.
+- **Proven about the spec:**
+  - `rnd64_eq_some_iff`: rnd₆₄ is exactly the round trip interval, closed iff m is even, skewed below powers of two, open at 2^1024 − 2^970;
+  - `isShortest_unique`: `Mode0Spec` determines dtoa's output.
+
+```
+spec_check   SpecCheck: 79918 cases ... mode 0: 26359/0  mode 2: 26299/0  mode 3: 27260/0 (cases/mismatches)
+             mode 0: the longest search stopped at L = 17; past 17 digits: 0
+             controls (i)-(viii): 11, 330, 94, 2076, 7273, 904, 308, 1937 differing cases
+             SpecCheck: OK, the reference matches dtoa on every case (165 s)
+check.sh     Build completed successfully (18288 jobs); 22 theorems, axioms within propext,
+             Classical.choice, Quot.sound; no sorry, admit, axiom or native_decide outside comments
+```
+
+**M3 and M5 are under way.** The work has moved ahead of the order in the roadmap.
+- **Proven:**
+  - the mode 2 and mode 3 routers over FixedWidth with exact uscale (`dtoa_mode2_correct_q`, `dtoa_mode3_correct_q`);
+  - the exact path and its 2560-bit bound;
+  - the exact decimal exponent;
+  - the mode 0 router given any correct Short (`dtoa_mode0_correct_of_short`);
+  - the twins of Cox's logarithms and unpack64.
+- **In progress:** Short (`short_correct`), the word-level fast uscale with Cox's hi · 2^64 − lo table, and the C infrastructure.
+
 **M2 is done**, overnight on 27 Nov 2026, ahead of its January target. The same session also did M0 and Claude's part of M1. Then the owner handed the project to Claude ([D-15](DECISIONS.md#d-15--2026-11-27--the-owner-hands-the-project-to-claude)): Claude now writes `Spec.lean` too, and milestones run back to back.
 
 The work is committed on the branch `autonomous`, not on `main`, and nothing is pushed.
@@ -58,14 +92,15 @@ The one remaining warning is Lake's advice to add `module` to files that import 
 
 ## Next
 
-1. **Claude: close M1.** Write `lean/Uscale/Spec.lean`, encoding the SPEC_01 tie rule. Then try each statement on about 20 floats, including the SPEC_01 examples, against Python's own output.
+1. **Claude, M3.**
+   - Finish `short_correct`.
+   - Write the word-level twins: the fast uscale, Short, FixedWidth.
+   - Write the C from them.
+   - Run the differential suites against dtoa.c and against the Lean twins.
+   - Run CPython's test suite with mode 0 routed to the new code.
 2. **The owner, whenever there is time.** None of this blocks Claude.
-   - Review the branch `autonomous`, then merge it into `main`. Start with the departures from Cox in PROOF.md, then the statements in `Spec.lean`.
+   - Review the branch `autonomous`, then merge it into `main`. Start with the statements in `Spec.lean`, then the departures from Cox in PROOF.md.
    - Choose a licence for the repository (DECISIONS, Open).
-3. **M3.** C Short, the mode 0 router and the multiply layer. M3 also has to settle three things that M2 left provisional, and each needs a Lean twin:
-   - the table's range and format (hi · 2^64 + lo, or Cox's hi · 2^64 − lo);
-   - how C gets pe(p);
-   - the fast uscale itself.
 
 ## Stuck
 
@@ -82,3 +117,4 @@ Nothing. Under rule 5, when a proof stalls for about an hour, write the obstacle
 - 2026-11-27: M1, Claude's part. Set up Lean v4.36.0 and Mathlib (D-13, a draft), and proved Lemmas 1 and 2.
 - 2026-11-27 (night): M2. Lemmas 3 to 10, modfirst, the table and its export, and Theorem 1. The kernel check takes 34 s, without `native_decide` (D-14).
 - 2026-11-27 (night): the owner handed the project to Claude (D-15). Committed M0 to M2 on the branch `autonomous`.
+- 2026-11-27 (night): M1. Spec.lean (Claude's draft, D-16), checked against dtoa on 79,918 cases with eight mutation controls. Proved the rnd₆₄ theory, the logs and unpack64, and modes 2 and 3 at the exact level.
