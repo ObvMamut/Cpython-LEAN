@@ -13,3 +13,7 @@ import Uscale.Rnd64
 import Uscale.Router
 import Uscale.Logs
 import Uscale.Unpack
+import Uscale.UnroundedOps
+import Uscale.Fixed
+import Uscale.Exact
+import Uscale.Router23
