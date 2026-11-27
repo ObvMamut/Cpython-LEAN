@@ -1,0 +1,54 @@
+# Draft: the discuss.python.org post (M4)
+
+**Claude's draft. The owner edits it, decides whether to post, and posts it** ([CLAUDE.md](../CLAUDE.md#autonomy)). Where: in reply to or beside the floatium thread ([ROADMAP.md](ROADMAP.md#the-discussion-post)). Every figure marked **TODO** must come from a run the owner can repeat, with the command next to it.
+
+Before posting, check:
+- the benchmark table is filled from `bench/bench_format.py` on both builds, with the machine named;
+- the test counts are the latest from docs/STATUS.md;
+- every claim under "What is proven" names a theorem that is in the repository at the linked commit;
+- the commit link is fixed, not a branch.
+
+---
+
+**Title:** A proven-correct replacement for dtoa.c's float-to-string core (Cox's uscale), bit-identical output
+
+Hi all. Following the floatium thread on faster float formatting, I've been working on a different route to the same speedup. It replaces the digit generation inside `Python/dtoa.c` with Russ Cox's uscale algorithm. It keeps `_Py_dg_dtoa`'s interface and its output, byte for byte, and comes with a machine-checked proof of the algorithm.
+
+**What changes.** `_Py_dg_dtoa` becomes a router.
+- Mode 0 (`repr`, `str`) goes to Cox's shortest printer.
+- Modes 2 and 3 (`'e'`, `'f'`, `'g'` formatting and `round(x, n)`) go to his fixed-width printer when at most 18 digits are needed. Longer requests go to a small exact path on fixed-size integers.
+- Special values, the 53-bit precision brackets and the `_Py_dg_freedtoa` contract stay as they are.
+- Parsing, `_Py_dg_strtod`, is not touched.
+
+The plan is three small PRs: mode 0 first, then modes 2 and 3, then deleting the dead code from dtoa.c once the first two are trusted.
+
+**Output is unchanged.** The new code is compared with the current dtoa.c directly, by calling `_Py_dg_dtoa` from a pinned build:
+- **TODO** random bit patterns per mode, structured inputs, the hardest cases for each exponent, and `round(x, n)` for n from −308 to 323, with 0 differences;
+- CPython's full test suite on the patched interpreter: **TODO**.
+
+**Speed** (**TODO**: the machine, the commit, `bench/bench_format.py`; the stdlib `timeit`, minimum of 15 runs):
+
+| | random bits | financial | scientific | integer |
+|---|---|---|---|---|
+| `repr(x)` | TODO | | | |
+| `f"{x:.4f}"` | TODO | | | |
+| `round(x, 2)` | TODO | | | |
+
+**What is proven.** In Lean 4 with Mathlib, against an exact rational model of binary64 and of round to nearest, ties to even:
+- for every finite double, the shortest printer returns the shortest decimal that rounds back to it, the closest such decimal, with ties to the even digit (`short_correct`);
+- the fixed-width printer returns the correctly rounded n-digit decimal, for n ≤ 18 (`fixed_correct`);
+- `_Py_dg_dtoa`'s modes 0, 2 and 3, as the router computes them, meet their specification for every bit pattern and every `ndigits` (`dtoa_mode0_correct`, `dtoa_mode2_correct`, `dtoa_mode3_correct`);
+- underneath: Cox's Theorem 1 (uscale is exact for |p| ≤ 400) and his optimized 64-bit uscale. The latter needed one extra bound that his written proof does not give; it is now a kernel-checked computation.
+
+The proofs use no `sorry` and no `native_decide`. The only axioms are Lean's standard three (`propext`, `Classical.choice`, `Quot.sound`). The statements are in one file, `lean/Uscale/Spec.lean`. Before any proof, they were run against the current dtoa.c on about 80,000 cases, including ties and the limits of `ndigits`, with no differences.
+
+**What is not proven.** That the C implements the Lean definitions. The C is a line-by-line translation of the Lean "twins". Each C function names its twin and the theorem that covers it. The table of powers of ten is generated from Lean into the C header. The C is tested against the Lean definitions directly, as well as against dtoa.c. That is evidence, not proof.
+
+**How it was made.** The Lean proofs and the C translation were written by Claude (Anthropic), working under rules in the repository. I have reviewed **TODO: what the owner has reviewed** and can explain every line of what goes into a PR. The statements in `Spec.lean` are the part to read most carefully.
+
+**Questions for core developers.**
+1. Is replacing dtoa.c's digit generation, in staged PRs with bit-identical output, an approach you would review?
+2. Would you prefer the new code in a separate file (as now, `Python/dtoa_uscale.c` or similar) or inside dtoa.c?
+3. Is there anything about the 32-bit, big-endian or MSVC paths you would want tested before PR 1?
+
+Repository, at a fixed commit: **TODO link**.
