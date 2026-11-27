@@ -11,18 +11,22 @@ raw output for them (`pycheck --batch`), and then runs, from lean/,
 DTOA_FILE has one line per case, `0xBITS MODE NDIGITS "DIGITS" DECPT SIGN`.
 
 Spec.lean states the contract of each mode as a predicate (`Mode0Spec`, `Mode2Spec`,
-`Mode3Spec`). This file computes, from Spec.lean's own definitions only, the one output that
-satisfies each predicate (the reference), and compares it with dtoa's output byte for byte.
+`Mode3Spec`). lean/Uscale/SpecRef.lean computes, from Spec.lean's own definitions only, the one
+output that satisfies each predicate (the reference: `mode0_ref`, `mode2_ref`, `mode3_ref`), and
+proves it: `mode0Spec_iff`, `mode2Spec_iff` and `mode3Spec_iff` say that an output satisfies
+the predicate exactly when it equals the reference. This file compares the reference with
+dtoa's output byte for byte, so each comparison decides the statement for that case.
 
 Mutation controls: a check that cannot fail proves nothing. Each control swaps exactly one piece
 of the reference for a plausible wrong one, and must differ from dtoa on at least one case;
-otherwise the cases do not exercise that piece of the statement, and the check fails.
+otherwise the cases do not exercise that piece of the statement, and the check fails. The
+controls run a copy of the reference with its pieces as parameters (`Variant`); with the
+default pieces, the copy is the library reference (`evalCase_default`).
 
-This is a test, not a proof. The reference for mode 0 is an algorithm, and its agreement with
-`IsShortest` rests on the argument in the comment on `mode0Try` (and on `rnd64_convex`), not on
-a Lean theorem in this file.
+What this shows: dtoa's output satisfies Spec.lean's statements on the cases checked, and only
+on those. It says nothing about the other inputs, and nothing about the C.
 -/
-import Uscale.Spec
+import Uscale.SpecRef
 
 namespace Uscale.SpecCheck
 
@@ -46,8 +50,8 @@ def rnd64With (rnd : ℚ → ℤ) (y : ℚ) : Option ℚ :=
 tie rule. -/
 example : rnd64With roundHalfEven = rnd64 := rfl
 
-/-- How the reference is put together. The default is the reference; each control changes
-exactly one field. -/
+/-- How the reference is put together. The default is the reference (`evalCase_default`); each
+control changes exactly one field. -/
 structure Variant where
   /-- Mode 0: reading a decimal back. -/
   readBack : ℚ → Option ℚ := rnd64
@@ -67,42 +71,11 @@ structure Variant where
   /-- Mode 3: decpt of an empty result, from k = −ndigits (after the clamp). -/
   emptyDecpt : ℤ → ℤ := id
 
-/-- c = d · 10^t with d % 10 ≠ 0, for c > 0. Returns (d, t). For c = 0, returns (0, 0). -/
-def stripZeros (c : ℕ) : ℕ × ℕ :=
-  if c ≠ 0 ∧ c % 10 = 0 then
-    let r := stripZeros (c / 10)
-    (r.1, r.2 + 1)
-  else (c, 0)
-termination_by c
-decreasing_by omega
-
-/-- The `DtoaOut` that `Encodes s (c * 10 ^ k)`, for c > 0: strip the trailing zeros of c to get
-d and k', then decpt = k' + ndigits d. It is the only one, since d has no trailing zero. -/
-def encode (s : Bool) (c : ℕ) (k : ℤ) : DtoaOut :=
-  let r := stripZeros c
-  ⟨digitString r.1, k + r.2 + ndigits r.1, s⟩
-
 /-! ## Mode 0 -/
 
-/-- One step of the mode 0 search, at L significant digits, for the positive double v.
-
-With j = Int.log 10 v (so 10^j ≤ v < 10^(j+1)) and k = j + 1 − L, a = ⌊v / 10^k⌋:
-- a · 10^k is the largest number with at most L significant digits that is ≤ v. The numbers
-  with at most L significant digits in [10^j, 10^(j+1)] are the multiples of 10^k there, and
-  those below 10^j are below 10^j ≤ a · 10^k.
-- (a + 1) · 10^k is the smallest one that is > v, for the same reason (it is at most 10^(j+1)).
-
-The set of y with `rnd64 y = some v` is an interval (Uscale.rnd64_convex, proven in
-lean/Uscale/Rnd64.lean) and contains v. So if any number with at most L significant digits
-reads back as v, one of these two does, since the interval holds everything between that number
-and v. The search tries L = 1, 2, … and stops at the first L where one of the two reads back.
-That gives `IsShortest`:
-- shortest: nothing with fewer digits read back at an earlier L;
-- closest: every other number with L digits that reads back is at or beyond one of the two;
-- tie_even: when both read back and are equally close, take the even count, a or a + 1. At the
-  first L neither count has a trailing zero (it would have been found at L − 1), except
-  a + 1 = 10 at L = 1, which cannot tie with 9 · 10^j (v = 9.5 · 10^j is not a double whose
-  interval reaches 0.5 · 10^j). So the even count is the even d of `IsShortest.tie_even`.
+/-- One step of the mode 0 search, at L significant digits, for the positive double v: the copy
+of `Uscale.mode0_try` for the controls. Why the closest candidate that reads back is the
+`IsShortest` one: lean/Uscale/SpecRef.lean, `SpecRef.isShortest_of_choice`.
 
 The controls swap `readBack` (i), the tie rule (ii), or the whole choice (iii): there the
 candidate is v correctly rounded to L digits, taken when it reads back. -/
@@ -117,14 +90,15 @@ def mode0Try (V : Variant) (v : ℚ) (s : Bool) (L : ℕ) : Option DtoaOut :=
       let above := (a + 1) * 10 ^ k - v
       let c := if below < above then a
         else if above < below then a + 1
-        else if (a % 2 == 0) == V.tieEven then a else a + 1
-      some (encode s c k)
-    | true, false => some (encode s a k)
-    | false, true => some (encode s (a + 1) k)
+        else if V.tieEven then (if a % 2 = 0 then a else a + 1)
+        else (if a % 2 = 0 then a + 1 else a)
+      some (ref_encode s c k)
+    | true, false => some (ref_encode s a k)
+    | false, true => some (ref_encode s (a + 1) k)
     | false, false => none
   else
     let c := (roundAt v k).toNat
-    if ok c then some (encode s c k) else none
+    if ok c then some (ref_encode s c k) else none
 
 /-- Try L, L + 1, …, for `fuel` steps. Returns the output and the L where it stopped. -/
 def mode0Search (V : Variant) (v : ℚ) (s : Bool) : ℕ → ℕ → Option (DtoaOut × ℕ)
@@ -134,9 +108,10 @@ def mode0Search (V : Variant) (v : ℚ) (s : Bool) : ℕ → ℕ → Option (Dto
     | some o => some (o, L)
     | none => mode0Search V v s fuel (L + 1)
 
-/-- The mode 0 reference (`Mode0Spec`), with the L where the search stopped (0 for the special
-values). The search goes on to 20 digits, defensively; main reports any L above 17. If nothing
-up to 20 digits reads back, the digits say so, and the case is a mismatch. -/
+/-- The copy of `Uscale.mode0_ref_at` for the controls: the output, and the L where the search
+stopped (0 for the special values). The search goes on to 20 digits, as the reference's does;
+`Uscale.mode0_ref_at_le` proves that the reference stops by 17, and main still reports any L
+above 17. -/
 def mode0Ref (V : Variant) (b : ℕ) : DtoaOut × ℕ :=
   match specialOut b with
   | some o => (o, 0)
@@ -147,71 +122,23 @@ def mode0Ref (V : Variant) (b : ℕ) : DtoaOut × ℕ :=
 
 /-! ## Mode 2 -/
 
-/-- The mode 2 reference (`Mode2Spec`). roundAt v k ≥ 1 here, since k ≤ Int.log 10 v. -/
+/-- The copy of `Uscale.mode2_ref` for the controls. -/
 def mode2Ref (V : Variant) (b : ℕ) (nd : ℤ) : DtoaOut :=
   match specialOut b with
   | some o => o
   | none =>
     let v := magnitude b
     let k := sigPlace v (V.sigDigits nd)
-    encode (signBit b) (V.round2 v k).toNat k
+    ref_encode (signBit b) (V.round2 v k).toNat k
 
 /-! ## Mode 3 -/
 
-/-- Above this place, roundAt gives 0 for every double, by `roundAt_magnitude_eq_zero`. The
-reference does not compute 10^k there: the clamp cases have k = 2147482623. -/
-def bigPlace : ℤ := 1100
-
-theorem magnitude_lt {b : ℕ} (hb : expField b ≠ 2047) : magnitude b < 2 ^ (1024 : ℤ) := by
-  have hf : fracField b < 2 ^ 52 := Nat.mod_lt _ (by positivity)
-  have he : expField b < 2 ^ 11 := Nat.mod_lt _ (by positivity)
-  have hm : mant b < 2 ^ 53 := by
-    unfold mant; split_ifs <;> omega
-  have hx : expo b ≤ 971 := by
-    unfold expo; split_ifs <;> omega
-  have hm' : (mant b : ℚ) < (2 : ℚ) ^ (53 : ℤ) := by
-    rw [zpow_ofNat]; exact_mod_cast hm
-  unfold magnitude
-  calc (mant b : ℚ) * 2 ^ expo b ≤ (mant b : ℚ) * 2 ^ (971 : ℤ) :=
-        mul_le_mul_of_nonneg_left (zpow_le_zpow_right₀ (by norm_num) hx) (by positivity)
-    _ < 2 ^ (53 : ℤ) * 2 ^ (971 : ℤ) := mul_lt_mul_of_pos_right hm' (by positivity)
-    _ = 2 ^ (1024 : ℤ) := by rw [← zpow_add₀ two_ne_zero]; norm_num
-
-theorem roundAt_magnitude_eq_zero {b : ℕ} (hb : specialOut b = none) {k : ℤ}
-    (hk : bigPlace ≤ k) : roundAt (magnitude b) k = 0 := by
-  have he : expField b ≠ 2047 := by
-    intro h; simp [specialOut, h] at hb
-  have hv0 : 0 ≤ magnitude b := by unfold magnitude; positivity
-  have hv := magnitude_lt he
-  -- 2 · 2^1024 = 2^1025 ≤ 10^1025 ≤ 10^k.
-  have h2 : (2 : ℚ) ^ (1024 + 1 : ℤ) = 2 ^ (1024 : ℤ) * 2 := zpow_add_one₀ two_ne_zero _
-  have h210 : (2 : ℚ) ^ (1024 + 1 : ℤ) ≤ 10 ^ (1024 + 1 : ℤ) :=
-    zpow_le_zpow_left₀ (by norm_num) (by norm_num) (by norm_num)
-  have h10 : (10 : ℚ) ^ (1024 + 1 : ℤ) ≤ 10 ^ k :=
-    zpow_le_zpow_right₀ (by norm_num) (le_trans (by norm_num [bigPlace]) hk)
-  have hp : (0 : ℚ) < 10 ^ k := by positivity
-  have hr0 : 0 ≤ magnitude b / 10 ^ k := by positivity
-  have hr : magnitude b / 10 ^ k < 1 / 2 := by
-    rw [div_lt_iff₀ hp]
-    linarith
-  have hfl : ⌊magnitude b / 10 ^ k⌋ = 0 :=
-    Int.floor_eq_zero_iff.mpr ⟨hr0, by linarith⟩
-  unfold roundAt roundHalfEven
-  simp only [hfl, Int.cast_zero, sub_zero, hr, ↓reduceIte]
-
-/-- roundAt (magnitude b) k, as `V.round3`, without computing 10^k beyond `bigPlace`. -/
+/-- roundAt (magnitude b) k, as `V.round3`, without computing 10^k from `big_place` up, where
+roundAt gives 0 (`SpecRef.roundAt_magnitude_eq_zero`). -/
 def roundAtMag (V : Variant) (b : ℕ) (k : ℤ) : ℤ :=
-  if bigPlace ≤ k then 0 else V.round3 (magnitude b) k
+  if big_place ≤ k then 0 else V.round3 (magnitude b) k
 
-/-- For the reference, the shortcut is Spec.lean's roundAt. -/
-theorem roundAtMag_eq {b : ℕ} (hb : specialOut b = none) (k : ℤ) :
-    roundAtMag {} b k = roundAt (magnitude b) k := by
-  unfold roundAtMag
-  split_ifs with h
-  · exact (roundAt_magnitude_eq_zero hb h).symm
-  · rfl
-
-/-- The mode 3 reference (`Mode3Spec`). -/
+/-- The copy of `Uscale.mode3_ref` for the controls. -/
 def mode3Ref (V : Variant) (b : ℕ) (nd : ℤ) : DtoaOut :=
   match specialOut b with
   | some o => o
@@ -219,7 +146,7 @@ def mode3Ref (V : Variant) (b : ℕ) (nd : ℤ) : DtoaOut :=
     let k := -V.clamp nd
     let c := roundAtMag V b k
     if c = 0 then ⟨"", V.emptyDecpt k, signBit b⟩
-    else encode (signBit b) c.toNat k
+    else ref_encode (signBit b) c.toNat k
 
 /-! ## Reading the cases, and comparing -/
 
@@ -229,12 +156,48 @@ structure Case where
   nd : ℤ
   dtoa : DtoaOut
 
-/-- The reference output for a case, and for mode 0 the L where the search stopped. -/
+/-- The reference output for a case, from lean/Uscale/SpecRef.lean, and for mode 0 the L where
+the search stopped. By `mode0Spec_iff`, `mode2Spec_iff` and `mode3Spec_iff`, dtoa's output
+equals it exactly when dtoa's output satisfies the statement of its mode. -/
+def evalRef (c : Case) : DtoaOut × ℕ :=
+  match c.mode with
+  | 0 => mode0_ref_at c.bits
+  | 2 => (mode2_ref c.bits c.nd, 0)
+  | _ => (mode3_ref c.bits c.nd, 0)
+
+/-- The output of a variant of the reference for a case. -/
 def evalCase (V : Variant) (c : Case) : DtoaOut × ℕ :=
   match c.mode with
   | 0 => mode0Ref V c.bits
   | 2 => (mode2Ref V c.bits c.nd, 0)
   | _ => (mode3Ref V c.bits c.nd, 0)
+
+/-! ### With the default pieces, the variant is the reference
+
+So each control differs from the checked reference in exactly the one piece it swaps. -/
+
+theorem mode0Try_default (v : ℚ) (s : Bool) (L : ℕ) : mode0Try {} v s L = mode0_try v s L := rfl
+
+theorem mode0Search_default (v : ℚ) (s : Bool) :
+    ∀ fuel L, mode0Search {} v s fuel L = mode0_search v s fuel L
+  | 0, _ => rfl
+  | fuel + 1, L => by
+    simp only [mode0Search, mode0_search, mode0Try_default, mode0Search_default v s fuel (L + 1)]
+    cases mode0_try v s L <;> rfl
+
+theorem mode0Ref_default (b : ℕ) : mode0Ref {} b = mode0_ref_at b := by
+  simp only [mode0Ref, mode0_ref_at, mode0Search_default]
+  cases specialOut b
+  · cases mode0_search (magnitude b) (signBit b) 20 1 <;> rfl
+  · rfl
+
+theorem mode2Ref_default (b : ℕ) (nd : ℤ) : mode2Ref {} b nd = mode2_ref b nd := rfl
+
+theorem mode3Ref_default (b : ℕ) (nd : ℤ) : mode3Ref {} b nd = mode3_ref b nd := rfl
+
+theorem evalCase_default (c : Case) : evalCase {} c = evalRef c := by
+  unfold evalCase evalRef
+  split <;> simp only [mode0Ref_default, mode2Ref_default, mode3Ref_default]
 
 def hexVal (c : Char) : Option ℕ :=
   if '0' ≤ c ∧ c ≤ '9' then some (c.toNat - '0'.toNat)
@@ -333,7 +296,7 @@ def main (args : List String) : IO UInt32 := do
   for c in cases do
     let i := modeIndex c.mode
     total := total.modify i (· + 1)
-    let (r, L) := evalCase {} c
+    let (r, L) := evalRef c
     maxL := max maxL L
     if L > 17 then
       past17 := past17 + 1
