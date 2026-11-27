@@ -36,10 +36,12 @@ check.sh     Build completed successfully (18288 jobs); 22 theorems, axioms with
   - FixedWidth at the exact level; the mode 2 and mode 3 routers over it (`dtoa_mode2_correct_q`, `dtoa_mode3_correct_q`); the exact path and its 2560-bit bound; the exact decimal exponent; the mode 0 router given any correct Short; the twins of Cox's logarithms and unpack64.
 - **The C infrastructure** is committed ([D-17](DECISIONS.md#d-17--2026-11-27--how-the-new-c-plugs-into-cpython)): the 64 × 64 multiply (0 mismatches on 10^8 random pairs, native and portable paths, rerun by Claude), the router patch, the patched CPython build, the diffcheck driver.
 - **The end to end theorems are proven** for the word-level twins in Twins.lean, which the C translates: `short_correct : ShortCorrect short_digits`, `fixed_correct : FixedCorrect fixed_width`, and `dtoa_mode0_correct`, `dtoa_mode2_correct`, `dtoa_mode3_correct` on the router twin `dtoa`, for every 64-bit pattern and every C `int` ndigits (TwinsProof.lean). With this, every Lean row of the theorem map is closed, M5's included. Still a draft for review: Spec.lean's statements.
-- **In progress:** the C core written from the twins, with its differential tests; the generated hard cases for the structured suite.
+- **The buffer sizes the C relies on are proven** (Bounds.lean): at most 17 digits in mode 0, at most 767 in modes 2 and 3 (attained), decpt within a 32-bit `int`.
+- **Spec.lean was reviewed independently** by an agent that did not write it ([D-20](DECISIONS.md#d-20--2026-11-27--an-independent-review-of-speclean-and-its-fixes)). No statement was wrong; nine wording and scope findings, all fixed. SpecRef.lean now proves that each `Mode*Spec` has exactly one solution, a computable reference, and `tools/spec_check.sh` compares that reference with dtoa (rerun: SpecCheck OK, exit 0, the eight controls differ as before).
+- **In progress:** the C core written from the twins, with its differential tests; the generated hard cases for the structured suite; rnd₆₄ against Lean core's `Float.Model` (a stretch item).
 
 ```
-check.sh     27 Nov 2026, with TwinsProof.lean: Build completed successfully (18302 jobs); 39 theorems, axioms within propext,
+check.sh     27 Nov 2026, with SpecRef.lean and Bounds.lean: 53 theorems, axioms within propext,
              Classical.choice, Quot.sound; no sorry, admit, axiom or native_decide outside comments;
              the regenerated header is identical apart from the commit line; all checks passed
 table        801 entries in the hi·2^64 − lo form vs exact Python: 0 bad (rerun by Claude)
@@ -126,3 +128,4 @@ Nothing. Under rule 5, when a proof stalls for about an hour, write the obstacle
 - 2026-11-27 (night): M2. Lemmas 3 to 10, modfirst, the table and its export, and Theorem 1. The kernel check takes 34 s, without `native_decide` (D-14).
 - 2026-11-27 (night): the owner handed the project to Claude (D-15). Committed M0 to M2 on the branch `autonomous`.
 - 2026-11-27 (night): M1. Spec.lean (Claude's draft, D-16), checked against dtoa on 79,918 cases with eight mutation controls. Proved the rnd₆₄ theory, the logs and unpack64, and modes 2 and 3 at the exact level.
+- 2026-11-27 (night): M3/M5 Lean side closed. Short, the fast uscale (D-18), the word-level glue, the end to end router theorems, the spec reference (each statement has one solution), the buffer bounds. Spec.lean reviewed independently (D-20). C infrastructure (D-17), a CI workflow not yet run (D-19), benchmark scripts and a draft of the discussion post.
