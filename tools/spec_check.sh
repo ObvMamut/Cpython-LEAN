@@ -3,8 +3,8 @@
 # _Py_dg_dtoa (CLAUDE.md rule 1), end to end:
 #   1. tools/spec_cases.py writes the cases (hand-picked floats, then random bit patterns);
 #   2. pycheck --batch adds dtoa's raw output (digits, decpt, sign) to each;
-#   3. tools/SpecCheck.lean compares that with the reference computed from Spec.lean, and runs
-#      the mutation controls.
+#   3. tools/SpecCheck.lean compares that with the reference (lean/Uscale/SpecRef.lean, proven
+#      to be the one output each statement allows), and runs the mutation controls.
 # Exits nonzero if any step fails, any case differs, or any control never differs.
 #
 #   tools/spec_check.sh [--random N] [--seed S]     (arguments go to spec_cases.py)
@@ -22,8 +22,9 @@ make -s -C "$root/harness"
 echo "spec_check: dtoa output in build/spec_check/dtoa.txt"
 
 cd "$root/lean"
-# Build Spec.lean first, so the check never runs against a stale .olean.
-lake build -q Uscale.Spec
+# Build the reference (lean/Uscale/SpecRef.lean, which imports Spec.lean) first, so the check
+# never runs against a stale .olean.
+lake build -q Uscale.SpecRef
 start=$(date +%s)
 status=0
 lake env lean --run ../tools/SpecCheck.lean "$out/dtoa.txt" || status=$?

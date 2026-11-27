@@ -46,3 +46,10 @@ open Uscale
 #print axioms dtoa_mode0_correct
 #print axioms dtoa_mode2_correct
 #print axioms dtoa_mode3_correct
+#print axioms mode0_ref_spec
+#print axioms mode0Spec_iff
+#print axioms mode0_ref_at_le
+#print axioms mode2_ref_spec
+#print axioms mode2Spec_iff
+#print axioms mode3_ref_spec
+#print axioms mode3Spec_iff
