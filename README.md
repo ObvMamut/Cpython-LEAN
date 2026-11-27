@@ -4,11 +4,11 @@ This project replaces the digit generation core of CPython's `Python/dtoa.c` wit
 
 > For every finite binary64 value, the shortest printer returns the shortest decimal that round trips, choosing the closest one when several qualify, and the fixed printers return the correctly rounded (ties to even) decimal. All of this is machine checked in Lean against an exact rational model, and the C code matches CPython's current output bit for bit on every test.
 
-**Status, 27 November 2026: M0 done, M1 waiting on the owner, M2 done.**
+**Status, 27 November 2026: M0 and M2 done, M1 in progress.**
 - There is a harness that calls CPython's own dtoa.c, and the CPython contract is checked.
 - The uscale scaling step is proven in Lean, for every power of ten with |p| ≤ 400 and the input widths that printing and parsing use. This is Cox's Theorem 1. There is no `sorry`, and `native_decide` is not used.
 - The table of powers of ten is generated from Lean into `c/uscale_pow10.h`.
-- `Spec.lean`, which holds the owner's statements of the printers, does not exist yet. None of the printer theorems is proven, and no replacement C code exists yet.
+- `Spec.lean`, which will hold the statements of the printers, does not exist yet. None of the printer theorems is proven, and no replacement C code exists yet.
 
 The claim above is the target. Progress is tracked in [docs/STATUS.md](docs/STATUS.md).
 
@@ -37,7 +37,7 @@ The Lean script that defines the table of powers of ten also writes it out as a 
 ## Trust base
 
 - Every main theorem may depend only on the axioms `propext`, `Classical.choice` and `Quot.sound`. CI is planned to check `#print axioms` and that no `sorry` remains. There is no CI yet, so the checks are run by hand ([PROOF.md](docs/PROOF.md#building)).
-- The large powers check runs in the Lean kernel through `decide +kernel`. It takes 34 s, so `native_decide` is not used and the Lean compiler is not in the trusted base ([D-14](docs/DECISIONS.md#d-14--2026-11-27--the-large-powers-run-in-the-kernel-without-native_decide-claudes-draft-the-owner-has-not-agreed-yet)).
+- The large powers check runs in the Lean kernel through `decide +kernel`. It takes 34 s, so `native_decide` is not used and the Lean compiler is not in the trusted base ([D-14](docs/DECISIONS.md#d-14--2026-11-27--the-large-powers-run-in-the-kernel-without-native_decide)).
 - The C is not verified (item 2 above).
 
 ## Prior work
@@ -60,7 +60,7 @@ As far as our searches show, nobody has proven Cox's printers correct in a proof
 
 ## AI disclosure
 
-Claude (Anthropic) writes most of the proofs and the C translation, under the rules in [CLAUDE.md](CLAUDE.md). The owner writes the theorem statements in `lean/Uscale/Spec.lean` and reviews every line, and can explain any line without notes. This disclosure is repeated in every PR description and in the discussion post.
+Claude (Anthropic) writes the proofs and the C translation. Since 27 November 2026 it also writes the theorem statements in `lean/Uscale/Spec.lean`, and it works autonomously under the rules in [CLAUDE.md](CLAUDE.md) ([D-15](docs/DECISIONS.md#d-15--2026-11-27--the-owner-hands-the-project-to-claude)). Before anything goes upstream, the owner reviews every line, the statements first, and must be able to explain any line without notes. This disclosure is repeated in every PR description and in the discussion post.
 
 ## Sources
 
