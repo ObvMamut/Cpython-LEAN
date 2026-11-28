@@ -31,7 +31,7 @@ and n they use, and restates the theorem with lp = log2_pow10 p (`uscale_correct
 For |p| ≤ 27 any x < 2^64 and 0 ≤ s ≤ 63 will do (`uscale_correct_small`).
 
 How. Write P = x · pm, the exact 192-bit product, and N = s + 129 = −e − pe − 1, so the
-result's ½ bit is bit N − 1 of P. Then:
+result's ½ bit is bit N of P (P / 2^N is about 2 · x · 2^e · 10^p). Then:
 1. `uscale_word`, plain arithmetic on ℕ: if R = P mod 2^N satisfies R ≠ 2^64 and
    R + 2^64 ≤ 2^N, the word code returns 2 · ⌊P / 2^N⌋ + (R ≥ 2^64), the unrounded value
    of P / 2^N with the low 64 bits of P discarded. The fast path (low s bits of hi not all
