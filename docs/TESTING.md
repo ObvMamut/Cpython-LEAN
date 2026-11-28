@@ -17,7 +17,7 @@ Sizes and schedules are intentions. Adjust them when reality says so.
 | Lean versus C | Compiled Lean definitions against the C, on the same inputs | 10⁸ | every commit |
 | Fuzzing | A libFuzzer harness comparing new and old, under ASan and UBSan | continuous | a weekly campaign |
 | CPython suite | `./python -m test` on the patched interpreter, watching `test_float`, `test_strtod`, `test_format`, `test_fstring` and `test_json` closely | full suite | before every PR push |
-| Portability | The forced portable multiply, 32-bit and big-endian targets through QEMU, sanitizers, a free-threaded build | the core's `--gen` output against x86_64's, not dtoa.c ([Other platforms](#other-platforms)) | `tools/cross_check.sh`, `tools/sanitize_check.sh`, before each PR |
+| Portability | The forced portable multiply, 32-bit and big-endian targets through QEMU, sanitizers, a free-threaded build, MSVC and Apple clang | the core's `--gen` output against x86_64's, not dtoa.c ([Other platforms](#other-platforms)) | `tools/cross_check.sh`, `tools/sanitize_check.sh`, before each PR; MSVC and macOS on every push, `.github/workflows/platforms.yml` |
 
 The nightly and weekly runs start in the milestone that needs them (M3), not before.
 
@@ -124,7 +124,7 @@ The M0 aim was that the harness reproduces Python's own output (`repr`, `format`
 - **The portable multiply.** Force it on with the macro ([ARCHITECTURE.md](ARCHITECTURE.md#the-64--128-multiply)), and run the full differential suite.
 - **A 32-bit build**, for example `-m32` on x86.
 - **Big endian**, through QEMU user mode.
-- **MSVC (`_umul128`, `__umulh`).** There is no local machine for these paths. CPython's CI covers them at PR time, unless a Windows runner is set up earlier.
+- **MSVC (`_umul128`, `__umulh`).** There is no local machine for these paths. GitHub's Windows runners build them ([Other platforms](#other-platforms)).
 
 ## Other platforms
 
@@ -140,7 +140,11 @@ build/cpython-ft/python -I -X gil=0 tests/ft_stress.py   # 16 threads format the
 - **The method.** `lean_twin_check --gen` writes each case with the core's answer, and needs only libc. The x86_64 output (gcc, `unsigned __int128`) is the reference, and the Lean twins agree with it on every case of the three runs. Every other build must reproduce it byte for byte, with the default multiply and with `USCALE_PORTABLE_MUL`, for three runs: the default, `--count 400000 --seed 7` and `--count 4000000 --seed 11`. Each run covers all twelve kinds of case.
 - **The targets.** i386 and armhf, 32-bit little endian, where the default is the portable multiply. powerpc, 32-bit big endian. aarch64, 64-bit little endian, with gcc and with Lean's clang. s390x and ppc64, 64-bit big endian.
 - **How.** Nothing is installed on the host. The compilers run in throwaway Debian containers (`docker run --rm`, no privileges): Debian's cross gcc 12 builds static binaries, and the host's `qemu-*` runs them in user mode. i386 is built by the i386 Debian image's own gcc and runs natively. Lean's clang has no s390x or ppc backend, so it builds only the aarch64 one. The host's gcc has no sanitizer runtimes, so the sanitized builds run in debian:trixie, whose gcc 14 and glibc 2.41 match the host's, so the pinned static libpython links.
-- **Not covered.** MSVC, as above. dtoa.c itself on the other targets: diffcheck needs a libpython for the target, so there only the core runs, against x86_64's answers.
+- **Not covered locally.** MSVC and macOS: only CI reaches them (below). dtoa.c itself on the QEMU targets: diffcheck needs a libpython for the target, so there only the core runs, against x86_64's answers.
+- **MSVC and macOS, in CI.** `.github/workflows/platforms.yml` runs on GitHub's runners: with MSVC, Windows x64 (`_umul128`), ARM64 (`__umulh`, on `windows-11-arm`) and x86 (the portable multiply); with Apple clang, macOS arm64. Claude added it on 28 Nov 2026. Until its first run is green, these paths and the PCbuild entries are still untested.
+  - *core*: lean_twin_check and mul_test, built by `cl /std:c11` or by `cc` with the flags above, with the default multiply and with `USCALE_PORTABLE_MUL`. The three `--gen` runs above must match `tests/gen_reference.sha256`, the hashes of x86_64's output with LF line endings. mul_test must find no mismatch and name the multiply the job is for.
+  - *cpython*: the pinned CPython, fetched shallow, is built twice: as it is, and with `c/` and both router patches, the tree of `USCALE_MODES=023`. Windows uses `PCbuild\build.bat -e --no-ssl --no-tkinter -c Release`, macOS `./configure && make`. The patched build runs the float test subset of `tools/cpython_uscale.sh`. `tests/py_format_diff.py` and `tests/py_strtod_diff.py` must write the same bytes on both builds, and the patched build may have no warning in the uscale files and no new one in dtoa.c.
+  - Windows needs a few externals after all. `pcbuild.proj` builds `_decimal`, which needs mpdecimal, and `_ctypes` and `_ctypes_test`, which need libffi, even under `-E`. That was read from PCbuild at the pinned commit, not tried. OpenSSL and Tcl/Tk are left out, since no test in the subset needs them. On macOS, `_decimal` builds only where libmpdec is installed; otherwise test_decimal skips its C half.
 - **Found on the way.** lean_twin_check drew three kinds of case with two generator calls in one expression. C leaves their order unspecified, and gcc -O1 with ASan picked the other order, so it generated other cases. The calls are now sequenced, in the order that gave the reference, so the reference did not change.
 
 ## Benchmarks
