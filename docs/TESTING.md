@@ -17,7 +17,7 @@ Sizes and schedules are intentions. Adjust them when reality says so.
 | Lean versus C | Compiled Lean definitions against the C, on the same inputs | 10⁸ | every commit |
 | Fuzzing | A libFuzzer harness comparing new and old, under ASan and UBSan | continuous | a weekly campaign |
 | CPython suite | `./python -m test` on the patched interpreter, watching `test_float`, `test_strtod`, `test_format`, `test_fstring` and `test_json` closely | full suite | before every PR push |
-| Portability | The forced portable multiply, a 32-bit build, and big endian through QEMU | the full differential | before each PR |
+| Portability | The forced portable multiply, 32-bit and big-endian targets through QEMU, sanitizers, a free-threaded build | the core's `--gen` output against x86_64's, not dtoa.c ([Other platforms](#other-platforms)) | `tools/cross_check.sh`, `tools/sanitize_check.sh`, before each PR |
 
 The nightly and weekly runs start in the milestone that needs them (M3), not before.
 

@@ -4,7 +4,21 @@ Update this at the end of every session ([CLAUDE.md](../CLAUDE.md#how-a-session-
 
 ## Now
 
-**PR 1 is packaged** (28 Nov 2026, [D-24](DECISIONS.md#d-24--2026-11-28--pr-1s-file-is-cut-from-c-by-a-script)). `tools/pr1.sh` writes `build/pr1/pr1.patch` against the pinned baseline. The patch has 11 files and 1,460 added lines. 838 of them are the generated table, and `Python/uscale.c` is 236 code lines (19 functions, each byte-identical to `c/uscale.c`'s), 15.3 KB of object code. The description and NEWS entry are in [PR1_DRAFT.md](PR1_DRAFT.md). Rerun by Claude, `tools/pr1.sh test`:
+**The long run and the other platforms** (28 Nov 2026). Rerun or reviewed by Claude:
+
+```
+diff_big     tools/diff_big.sh: 10^9 random patterns + 10^8 random subnormals, all modes, 12 shards, seeds 1000..1011:
+             diffcheck           5,497,561,585 calls matched, every shard "diffcheck: OK" (1698 s)
+             diffcheck_portable  5,497,561,585 calls matched, every shard "diffcheck: OK" (1667 s)
+```
+
+The portability agent's results, reported and spot-checked by Claude (the fixed generator gives the old cases byte for byte):
+- **Seven other targets** reproduce x86_64's `lean_twin_check --gen` output byte for byte, which the Lean twins agree with, on 128,886, 470,886 and 4,574,886 cases, with the default and the forced portable multiply. The targets: i386 and armhf (32-bit little endian), powerpc (32-bit big endian), aarch64 (gcc and Lean's clang), s390x and ppc64 (64-bit big endian), built in throwaway Debian containers and run under `qemu-*` user mode (`tools/cross_check.sh`). mul_test: 100,001,089 cases, 0 mismatches, on each.
+- **Sanitizers** (`tools/sanitize_check.sh`, gcc 14 in a container): `lean_twin_check` under ASan + UBSan up to 20M cases, identical output and no report. diffcheck and diffcheck_portable under UBSan and under ASan + UBSan: "diffcheck: OK, all 47751282 calls matched", no report.
+- **Free-threaded CPython** (`--disable-gil`, modes 0, 2 and 3): `sys._is_gil_enabled()` False; the float test subset 15/15, SUCCESS; `tests/ft_stress.py`, 32 threads × 5 passes × 200,000 values, 192,000,000 results equal to the single-threaded ones.
+- **A test bug it found:** `tests/lean_twin_check.c` had two generator calls in one expression in three places, so the cases depended on the compiler's evaluation order. Now sequenced, in the order that gave the reference.
+
+**PR 1 is packaged** (28 Nov 2026, [D-24](DECISIONS.md#d-24--2026-11-28--pr-1s-file-is-cut-from-c-by-a-script)). `tools/pr1.sh` writes `build/pr1/pr1.patch` against the pinned baseline. The patch has 11 files and 1,461 added lines. 838 of them are the generated table, and `Python/uscale.c` is 236 code lines (19 functions, each byte-identical to `c/uscale.c`'s), 15.3 KB of object code. The description and NEWS entry are in [PR1_DRAFT.md](PR1_DRAFT.md). Rerun by Claude, `tools/pr1.sh test`:
 
 ```
 pr1: the patch applies to a fresh checkout of the baseline
@@ -14,7 +28,7 @@ CPython      build/cpython-pr1, mode 0 routed: "All 15 tests OK ... run=3,363 sk
 pr1: Python-level output identical to the baseline, 480074 lines
 ```
 
-PR 2 is packaged the same way, on top of PR 1 (`tools/pr2.sh`, [PR2_DRAFT.md](PR2_DRAFT.md)): 4 files, 852 lines added and 31 removed. `tools/pr2.sh test`: "pr1.patch, then pr2.patch, apply to a fresh checkout" and "PR 1 + PR 2 are exactly the tree built and tested in build/cpython-uscale (modes 0, 2 and 3), NEWS entries aside". The full suite and the benchmarks above ran on that tree. They ran before the table header's banner comment was restamped, which is the only difference.
+PR 2 is packaged the same way, on top of PR 1 (`tools/pr2.sh`, [PR2_DRAFT.md](PR2_DRAFT.md)): 4 files, 854 lines added and 34 removed. `tools/pr2.sh test`: "pr1.patch, then pr2.patch, apply to a fresh checkout" and "PR 1 + PR 2 are exactly the tree built and tested in build/cpython-uscale (modes 0, 2 and 3), NEWS entries aside". After D-26 (no mode 0 fallback in PR 1, the three patches regenerated) the full suite was rerun on exactly that tree: "463 tests OK ... run=52,811 ... Result: SUCCESS". The benchmarks above ran before D-26 and before some comment fixes; the code they timed differs only in the removed `if (n >= 0)` in mode 0.
 
 **PR 3 is drafted** (`tools/dtoa_pr3.patch`, [PR3_DRAFT.md](PR3_DRAFT.md), [D-25](DECISIONS.md#d-25--2026-11-28--pr-3-other-modes-assert-then-return-null)). It deletes Gay's digit generation and the fallback from dtoa.c, 713 lines out and 28 in: `dtoa.o` drops from 28,215 to 17,119 bytes of code. `_Py_dg_strtod` and the 19 functions it reaches stay byte-identical; Claude checked that every function but `_Py_dg_dtoa` is unchanged from the baseline and only `d2b` and `lo0bits` are gone. Rerun by Claude in `build/cpython-pr3`:
 
@@ -22,7 +36,12 @@ PR 2 is packaged the same way, on top of PR 1 (`tools/pr2.sh`, [PR2_DRAFT.md](PR
 CPython      USCALE_MODES=pr3 fulltest -j8: "463 tests OK ... run=52,811 skipped=2,888 ... Result: SUCCESS"; make smelly OK
 format       tests/py_format_diff.py --count 200000 --seed 77: identical to the baseline, 480,074 lines
 parse        tests/py_strtod_diff.py --count 200000 --seed 77: float(s) bits identical to the baseline, 600,079 strings
+after D-26   the same three again, seed 88 for the diffs: SUCCESS; 240,074 lines identical; 300,079 strings identical
 ```
+
+**After D-26 and the review guide's comment fixes**, rerun by Claude: `tools/check.sh` "ok: 62 theorems ... all checks passed"; `make -C harness twins` "OK, the C and the Lean twins agree on every case" (128,886 cases); `tools/pr1.sh test` as above, again SUCCESS and 480,074 identical lines; `tools/pr2.sh test` as above.
+
+**A review guide for the owner** is drafted: [REVIEW_GUIDE.md](REVIEW_GUIDE.md). It gives a reading order for Spec.lean and for PR 1's 19 functions, an evaluated example per statement, traces of `short_digits` and of one `uscale` call with every intermediate value printed by the code, and an 18-question checklist. Writing it turned up five comment slips and the dead mode 0 fallback. All six are fixed (`4559ab4`, D-26).
 
 **Mode 3 no longer computes the decimal exponent** (28 Nov 2026, [D-23](DECISIONS.md#d-23--2026-11-28--mode-3-without-the-decimal-exponent)). One uscale call at p = ndigits when the shift is in range, the empty result or the exact path otherwise, proven as `dtoa_mode3_fast_correct` (Mode3Fast.lean) with `DtoaMode3Correct` unchanged. Mode 3 is now faster than Gay's on every input class. Rerun by Claude on the committed code:
 
@@ -160,18 +179,17 @@ The one remaining warning is Lake's advice to add `module` to files that import 
 - **The tie rule** is answered in [SPEC_01](SPEC.md#spec_01-mode-0).
 - **The Ruby PR's licence** is Go's BSD 3-clause ([SPEC.md](SPEC.md#m0-to-do)).
 
-**Not covered:**
-- 32-bit, big endian and MSVC;
-- the 10⁹ nightly runs, which start in M3;
-- a free-threaded build of the baseline;
+**Not covered** (as of 28 Nov 2026):
+- MSVC: the `_umul128` and `__umulh` multiply paths and the PCbuild entries. There is no Windows machine;
+- dtoa.c itself on other targets. On 32-bit and big endian only the core ran, against x86_64's answers, which dtoa.c and the Lean twins agree with;
+- clang on big endian, and a host clang. Lean's clang covered aarch64 only;
 - `_decimal`'s C tests, skipped in every local build, the baseline's included: the host has no libmpdec. `_decimal` does not call dtoa;
-- CI, which does not exist yet, so the axiom, `sorry` and header checks are run by hand.
+- CI, which has never run: it starts on the first push (D-19). Until then every check is run by hand, as recorded here.
 
 ## Next
 
 1. **Claude.**
-   - Other platforms: i386, s390x (big endian) through QEMU, sanitizers, a free-threaded build (in progress).
-   - The 10⁹ differential run, `tools/diff_big.sh` (in progress).
+   - Nothing in the milestones is left on Claude's side. Optional: word-sized division in the exact path for its remaining slow inputs (D-23); trimming the table to the range each PR uses; the stretch items in ROADMAP.md (CBMC, parsing).
 2. **The owner, whenever there is time.** None of this blocks Claude.
    - Review the branch `autonomous`, then merge it into `main`. Start with the statements in `Spec.lean`, then the departures from Cox in PROOF.md and D-18's finding.
    - Choose a licence for the repository (DECISIONS, Open).
@@ -197,3 +215,4 @@ Nothing. Under rule 5, when a proof stalls for about an hour, write the obstacle
 - 2026-11-27 (night): M3/M5 Lean side closed. Short, the fast uscale (D-18), the word-level glue, the end to end router theorems, the spec reference (each statement has one solution), the buffer bounds. Spec.lean reviewed independently (D-20). C infrastructure (D-17), a CI workflow not yet run (D-19), benchmark scripts and a draft of the discussion post.
 - 2026-11-27 (night): the C core from the twins (D-21), the hard cases, rnd₆₄ against Lean core (D-22), the PR 1 draft.
 - 2026-11-28: mode 3 without the decimal exponent (D-23), proven; mode 3 is now faster than Gay's on every class.
+- 2026-11-28: PR 1 and PR 2 packaged (D-24), PR 3 drafted (D-25), no mode 0 fallback (D-26); the 10⁹ run, seven other targets, sanitizers and a free-threaded build, all clean; a review guide for the owner.

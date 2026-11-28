@@ -9,11 +9,11 @@ until the maintainers trust PRs 1 and 2.
 - _Py_dg_dtoa: everything after the router's two calls is gone, that is
   Gay's digit generation (the log10 estimate, the floating-point fast path,
   the small integer path, the Bigint digit loops) and his modes 1 and 4 to 9.
-  The router is unchanged except for its fallback. A negative return from
-  either call now falls through to assert(0) and NULL instead of to Gay's
-  code. The mode 0 core has no failure path, and the modes 2 and 3 core
-  fails only on cases that Uscale.exact_calls_fit and
-  Uscale.mode3_fast_exact_fits rule out. Any other mode, which CPython never
+  The router is unchanged except for the modes 2 and 3 fallback: a negative
+  return from uscale_dtoa_fixed now falls through to assert(0) and NULL
+  instead of to Gay's code. It fails only on cases that
+  Uscale.exact_calls_fit and Uscale.mode3_fast_exact_fits rule out. Mode 0
+  has had no fallback since PR 1 (D-26). Any other mode, which CPython never
   passes (Python/pystrtod.c:1262-1289, Objects/floatobject.c:923), takes the
   same exit for a finite nonzero double: a debug build aborts, a release
   build returns NULL, and both callers report that as MemoryError. The quick
@@ -43,7 +43,7 @@ until the maintainers trust PRs 1 and 2.
 - No build file changes.
 
 diff --git a/Python/dtoa.c b/Python/dtoa.c
-index 8547bf1..634b5f9 100644
+index f0e0ea1..1f2c23e 100644
 --- a/Python/dtoa.c
 +++ b/Python/dtoa.c
 @@ -41,7 +41,7 @@
@@ -315,16 +315,7 @@ index 8547bf1..634b5f9 100644
  
      u.d = dd;
      if (word0(&u) & Sign_bit) {
-@@ -2273,7 +2122,7 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
-     }
- 
-     /* Mode 0: the shortest round-trip digits come from Python/uscale.c.
--       A negative return means it did not handle x; the code below does. */
-+       It never fails for the x it gets here (uscale.h). */
-     if (mode == 0) {
-         char digits[USCALE_SHORT_BUFSIZE];
-         int n = uscale_dtoa_short(dval(&u), digits, decpt);
-@@ -2285,8 +2134,8 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
+@@ -2283,8 +2132,8 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
      /* Modes 2 and 3: correctly rounded digits, ties to even, from
         Python/uscale.c, with ndigits as given (it applies mode 2's
         max(1, ndigits) and mode 3's clamp itself). An empty result is mode
@@ -335,7 +326,7 @@ index 8547bf1..634b5f9 100644
      if (mode == 2 || mode == 3) {
          char digits[USCALE_FIXED_BUFSIZE];
          int n = uscale_dtoa_fixed(dval(&u), mode, ndigits, digits,
-@@ -2296,545 +2145,11 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
+@@ -2294,545 +2143,11 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
          }
      }
  

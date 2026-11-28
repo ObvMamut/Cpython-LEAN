@@ -49,6 +49,11 @@
 
 /* ---- Generating the inputs ---- */
 
+/* Each call advances the generator, so at most one call per expression:
+ * C leaves the order of two calls in one expression unspecified, and the
+ * cases would then depend on the compiler and its flags. Where two calls
+ * once shared an expression, they now run in the order GCC -O2 on x86_64
+ * gave them, the left operand first, so the cases are the same as before. */
 static uint64_t
 rnd(uint64_t *r)
 {
@@ -179,9 +184,13 @@ gen(unsigned long long count, uint64_t seed)
 
     /* K: unpack64 on any nonzero pattern, infinities and NaNs too. */
     for (unsigned long long i = 0; i < count / 50; i++) {
-        uint64_t b = i % 2 ? rnd(&r) : pick_positive(&r) | (rnd(&r) << 63);
+        uint64_t b = i % 2 ? rnd(&r) : pick_positive(&r);
         uint64_t m;
         int e;
+
+        if (i % 2 == 0) {
+            b |= rnd(&r) << 63;
+        }
 
         if ((b & 0x7fffffffffffffffu) == 0) {
             continue;
@@ -222,7 +231,8 @@ gen(unsigned long long count, uint64_t seed)
 
     /* N: the unrounded methods. */
     for (unsigned long long i = 0; i < count / 50; i++) {
-        uint64_t u = rnd(&r) >> (1 + rnd(&r) % 63);
+        uint64_t u0 = rnd(&r);
+        uint64_t u = u0 >> (1 + rnd(&r) % 63);
         uint64_t d = 1 + rnd(&r) % 1000;
 
         printf("N %" PRIu64 " %" PRIu64 " | %" PRIu64 " %" PRIu64 " %" PRIu64
@@ -284,7 +294,8 @@ gen(unsigned long long count, uint64_t seed)
 
     /* R: exact_round at the places the router uses, [min(0, q), 309]. */
     for (unsigned long long i = 0; i < count / 50; i++) {
-        uint64_t m = rnd(&r) >> rng_range(&r, 11, 63);
+        uint64_t m0 = rnd(&r);
+        uint64_t m = m0 >> rng_range(&r, 11, 63);
         int q = rng_range(&r, -1074, 971);
         int k = rng_range(&r, q < 0 ? q : 0, 309);
         struct uscale_big d;

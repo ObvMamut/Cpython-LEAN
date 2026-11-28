@@ -11,7 +11,7 @@
 
 **Deleted:**
 - **The rest of `_Py_dg_dtoa`.** Everything after the router's two calls goes: the log10 estimate, the floating-point fast path, the small-integer path and the Bigint digit loops, with Gay's modes 1 and 4 to 9.
-- **The fallback.** A negative return from either call now ends in `assert(0); return NULL;` instead of falling through to Gay's code. The mode 0 core has no failure path at all. The modes 2 and 3 core fails only in cases that `Uscale.exact_calls_fit` and `Uscale.mode3_fast_exact_fits` rule out (D-21).
+- **The modes 2 and 3 fallback.** A negative return from `uscale_dtoa_fixed` now ends in `assert(0); return NULL;` instead of falling through to Gay's code. It fails only in cases that `Uscale.exact_calls_fit` and `Uscale.mode3_fast_exact_fits` rule out (D-21). Mode 0 has had no fallback since PR 1 (D-26).
 - **Two static functions:** `d2b` and `lo0bits`. Only Gay's `_Py_dg_dtoa` called them.
 - **Six macros:** `Exp_shift1`, `Exp_11`, `Bletch`, `Quick_max` and `Int_max`, with the comments that derive the last three, and `iInc`, which was defined inside the removed code.
 

@@ -220,6 +220,12 @@ PR 3's draft (`tools/dtoa_pr3.patch`, [PR3_DRAFT.md](PR3_DRAFT.md)) deletes Gay'
 
 The cost is a misleading MemoryError in a release build if a future caller passes another mode; its debug-build tests would stop at the assertion. Upstream reviewers may prefer another choice, and it is one line to change.
 
+### D-26 · 2026-11-28 · No mode 0 fallback in PR 1
+
+D-17 kept a fallback to Gay's code for when the new core returns a negative value, "for development only, while the core is a stub", and D-21 kept it until PR 3. In mode 0 it is dead code, not only unreachable by proof: `uscale_dtoa_short` has no failure return at all. A CPython reviewer would ask why it is there. So PR 1 calls `uscale_dtoa_short` and returns its digits through `nrv_alloc`, with no check (`tools/dtoa_router.patch`).
+- **Modes 2 and 3 keep their fallback in PR 2.** `uscale_dtoa_fixed` does have a failure return: other modes, a small buffer, and a capacity check that `exact_calls_fit` and `mode3_fast_exact_fits` prove never fails. Gay's code is still in the file until PR 3, which replaces that fallback with `assert(0)` and NULL (D-25).
+- **One mode 0 block for all three PRs.** Its comment reads correctly in each, so PRs 2 and 3 do not touch it. The three patches were regenerated from the end states that were built and tested, with only that block changed, and then all three were tested again.
+
 ## Open
 
 | Question | Decide in |

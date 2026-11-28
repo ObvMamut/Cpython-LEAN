@@ -447,8 +447,9 @@ dtoa_digits(struct uscale_dk r, char *buf, int *decpt)
  * those, the even one on a tie, and d without a trailing zero: 1 to 17
  * digits.
  *
- * The words: m < 2^64 has its low z bits zero (z = 11, or z = s for a
- * subnormal, 12 <= z <= 63), so mx = m + 2^(z-1) < 2^64, and m >= 2^63 so
+ * The words: m < 2^64 has its low z bits zero (z = 11, or z = 11 + s for a
+ * subnormal, s being unpack64's normalizing shift, so 12 <= z <= 63), so
+ * mx = m + 2^(z-1) < 2^64, and m >= 2^63 so
  * mn >= 2^63 - 2^62 does not go below zero; the twin's N subtraction never
  * truncates here. */
 static struct uscale_dk
