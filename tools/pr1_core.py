@@ -94,11 +94,13 @@ C_EDITS = [
         "/* Lean twin: 10 ^ n on N, as trim_step writes it\n",
     ),
     (
-        """ * |p| <= 400 for every p that Short and FixedWidth make
- * (Uscale.short_shiftOk_normal, _skewed, _subnormal, Uscale.fixed_shiftOk),
- * and mode 3 calls it only for -309 <= p <= 400, so p is in the table. */""",
-        """ * |p| <= 400 for every p that Short makes (Uscale.short_shiftOk_normal,
- * _skewed, _subnormal), so p is in the table. */""",
+        """ * -308 <= p <= 341, the table's range, for every p that Short and
+ * FixedWidth make (Uscale.short_shiftOk_normal, _skewed, _subnormal,
+ * Uscale.fixed_shiftOk), and mode 3 calls it only for -309 <= p <= 341 with
+ * 1 <= s <= 63, which rules out -309 (dtoa_mode3), so p is in the table. */""",
+        """ * -308 <= p <= 341, the table's range, for every p that Short makes
+ * (Uscale.short_shiftOk_normal, _skewed, _subnormal), so p is in the
+ * table. */""",
     ),
     (
         """ *   <x * 2^e * 10^p>; the shiftOk checks there give 1 <= s <= 63 for every

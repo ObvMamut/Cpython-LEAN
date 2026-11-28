@@ -37,7 +37,7 @@ The claim above is the target. Progress is tracked in [docs/STATUS.md](docs/STAT
 - Mode 0 (`repr`) goes to the shortest printer.
 - Modes 2 and 3 (`'e'`, `'g'`, `'f'`, `round`) go to the fixed width printer when the answer needs at most 18 digits. Longer answers go to a small exact path.
 
-The Lean script that defines the table of powers of ten also writes it out as a C header, so the C table equals the proven one. The header is packed: every 16th entry and a 2-bit correction for each entry. A kernel check proves that the C's way of rebuilding an entry, modelled word by word in Lean, gives the proven entry for all 801 of them. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the C and [docs/PROOF.md](docs/PROOF.md) for the proofs.
+The Lean script that defines the table of powers of ten also writes it out as a C header, so the C table equals the proven one. The header is packed: every 16th entry and a 2-bit correction for each entry. A kernel check proves that the C's way of rebuilding an entry, modelled word by word in Lean, gives the proven entry for all 650 of them, p ∈ [−308, 341], the range the C reads. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the C and [docs/PROOF.md](docs/PROOF.md) for the proofs.
 
 ## Trust base
 

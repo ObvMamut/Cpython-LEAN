@@ -126,17 +126,17 @@ pick_ndigits(uint64_t *r, int mode, uint64_t b)
 
 /* An ndigits p for mode 3 at or next to an edge of the four cases of
  * Uscale.dtoa_mode3_fast, for |x| = m * 2^e: p < -309; s > 63; 1 <= s <= 63;
- * s <= 0 or p > 400, where s = -(e + log2_pow10 p + 3) falls as p grows. */
+ * s <= 0 or p > 341, where s = -(e + log2_pow10 p + 3) falls as p grows. */
 static int
 pick_mode3_edge(uint64_t *r, uint64_t b)
 {
     uint64_t m;
-    int e, lo = -310, hi = 400;
+    int e, lo = -310, hi = 341;
 
     unpack64(b, &m, &e);
-    /* lo: the last p in [-309, 400] with s > 63, or -310 if none;
+    /* lo: the last p in [-309, 341] with s > 63, or -310 if none;
        hi: the last p with s >= 1, or -310 if none. lo <= hi. */
-    while (lo < 400 && -(e + log2_pow10(lo + 1) + 3) > 63) {
+    while (lo < 341 && -(e + log2_pow10(lo + 1) + 3) > 63) {
         lo++;
     }
     while (hi >= -309 && -(e + log2_pow10(hi) + 3) < 1) {
@@ -148,9 +148,9 @@ pick_mode3_edge(uint64_t *r, uint64_t b)
     case 1:
         return -309;
     case 2:
-        return 400;
+        return 341;
     case 3:
-        return 401;
+        return 342;
     case 4:
         return lo;
     case 5:

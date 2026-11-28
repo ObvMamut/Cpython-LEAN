@@ -182,7 +182,7 @@ log10_pow2(int x)
  *   x * 108853 / 2^15 = floor(x * log2(10))
  * Covered by: Uscale.log2_pow10_eq, for |x| <= 642, and
  *   Uscale.pe_eq_log2_pow10, pe p = log2_pow10 p - 127.
- * The callers pass the table index p, |p| <= 400: |p * 108853| < 2^26. */
+ * The callers pass p in [-309, 341]: |p * 108853| < 2^26. */
 static int
 log2_pow10(int x)
 {
@@ -256,7 +256,8 @@ struct uscale_pm {
  *   read of the correction is Uscale.fixRead.
  * Covered by: Uscale.pow10_entry_eq, which gives {pmHi p, pmLo p}, the
  *   entry for 10^p in Cox's form (lean/Uscale/FastTable.lean), for
- *   |p| <= 400 and lp = log2_pow10 p; Uscale.packShift_range, every shift
+ *   -308 <= p <= 341 and lp = log2_pow10 p; Uscale.packShift_range, every
+ *   shift
  *   count below is in [0, 63].
  *
  * The packed table (uscale_pow10.h) holds one entry in 16, so the
@@ -312,9 +313,10 @@ pow10_entry(int p, int lp)
  *   with lp = log2_pow10 p; the entry {pmHi p, pmLo p} is pow10_entry's,
  *   by Uscale.pow10_entry_eq (lean/Uscale/PackedTable.lean).
  *
- * |p| <= 400 for every p that Short and FixedWidth make
- * (Uscale.short_shiftOk_normal, _skewed, _subnormal, Uscale.fixed_shiftOk),
- * and mode 3 calls it only for -309 <= p <= 400, so p is in the table. */
+ * -308 <= p <= 341, the table's range, for every p that Short and
+ * FixedWidth make (Uscale.short_shiftOk_normal, _skewed, _subnormal,
+ * Uscale.fixed_shiftOk), and mode 3 calls it only for -309 <= p <= 341 with
+ * 1 <= s <= 63, which rules out -309 (dtoa_mode3), so p is in the table. */
 static struct uscale_scaler
 prescale(int e, int p, int lp)
 {
@@ -1231,13 +1233,15 @@ dtoa_mode2(uint64_t a, int nd, char *buf, size_t bufsize, int *decpt)
  * (m, e) = unpack64 a, so x = m * 2^e, lp = log2_pow10 p and the shift
  * s = -(e + lp + 3),
  *   p < -309            x < 2^1024 < 10^309 rounds to 0: "" and decpt k;
- *   p <= 400, s > 63    x * 10^p < 1/4 rounds to 0: "" and decpt k;
- *   p <= 400, s >= 1    shiftOk e p: one uscale call, d = round(<x * 10^p>)
+ *   p <= 341, s > 63    x * 10^p < 1/4 rounds to 0: "" and decpt k;
+ *   p <= 341, s >= 1    shiftOk e p: one uscale call, d = round(<x * 10^p>)
  *                       is x rounded at 10^k; d = 0 is "" and decpt k, else
  *                       the digits of d, trailing zeros stripped;
- *   otherwise           s <= 0 or p > 400: the exact path at k, nonzero.
+ *   otherwise           s <= 0 or p > 341: the exact path at k, nonzero.
+ * 341 is the table's top (above it s <= -2 for every e), and at p = -309,
+ * s = 1024 - e >= 64, so the uscale call meets the table's bottom, -308.
  * |p| <= 2^31 - 1025, so k fits an int. s is computed only for
- * -309 <= p <= 400, where lp is in [-1027, 1328] and e in [-1137, 960].
+ * -309 <= p <= 341, where lp is in [-1027, 1132] and e in [-1137, 960].
  * u < 2^63 since s >= 1, so d has at most 19 digits and fits buf; the
  * digits are stripped as the exact path strips them (strip_zeros). */
 static int
@@ -1252,7 +1256,7 @@ dtoa_mode3(uint64_t a, int nd, char *buf, size_t bufsize, int *decpt)
         *decpt = k;
         return 0;
     }
-    if (p <= 400) {
+    if (p <= 341) {
         uint64_t m;
         int e, lp, s;
 
