@@ -2,8 +2,10 @@
  * uscale algorithm (docs/ARCHITECTURE.md, "The three paths").
  *
  *   mode 0      uscale_dtoa_short: Short, the shortest round-trip digits
- *   modes 2, 3  uscale_dtoa_fixed: FixedWidth up to 18 digits, the exact
- *               path with fixed-size integers beyond, and mode 3's n <= 0
+ *   modes 2, 3  uscale_dtoa_fixed. Mode 2: FixedWidth up to 18 digits, the
+ *               exact path with fixed-size integers beyond. Mode 3: one
+ *               uscale call when its shift is in range, the exact path
+ *               otherwise, with no decimal exponent
  *
  * Written from the Lean definitions, not from Go's or the Ruby PR's code
  * (D-04): lean/Uscale/Twins.lean and the files it imports. Each function
@@ -250,7 +252,8 @@ struct uscale_scaler {
  *
  * |p| <= 400 for every p that Short and FixedWidth make
  * (Uscale.short_shiftOk_normal, _skewed, _subnormal, Uscale.fixed_shiftOk),
- * so the index is in the table. */
+ * and mode 3 calls it only for -309 <= p <= 400, so the index is in the
+ * table. */
 static struct uscale_scaler
 prescale(int e, int p, int lp)
 {
@@ -267,7 +270,8 @@ prescale(int e, int p, int lp)
  * Covered by: Uscale.uscale_correct_of_shiftOk (lean/Uscale/FastRange.lean):
  *   for 2^62 <= x < 2^64 with 2^9 | x, it is the exact unrounded value
  *   <x * 2^e * 10^p>; the shiftOk checks there give 1 <= s <= 63 for every
- *   e and p that Short and FixedWidth use.
+ *   e and p that Short and FixedWidth use, and mode 3 tests 1 <= s <= 63
+ *   itself before it calls uscale (Uscale.dtoa_mode3_fast).
  *
  * The twin's (c.s % 64).toNat and c.s.toNat are both s for s in [1, 63];
  * the C writes c.s & 63 and c.s. sub64 is uint64_t subtraction, which
@@ -565,7 +569,8 @@ fixed_path(uint64_t a, int n)
  * the decimal exponent, against the Lean twins (whose N is GMP's) in
  * tests/lean_twin_check.c, and against dtoa.c in harness/diffcheck.c.
  *
- * The capacity: Uscale.exact_calls_fit proves that every numerator and
+ * The capacity: Uscale.exact_calls_fit (mode 2) and
+ * Uscale.mode3_fast_exact_fits (mode 3) prove that every numerator and
  * denominator the router builds is below 2^2560 = 80 limbs, and so are the
  * two sides of pow10_le (at most 10^309 * 2^1074 < 2^2101 and
  * (2^53 - 1) * 2^971 * 10^323 < 2^2098). The 81st limb holds 2r + 1 < 2 den
@@ -889,7 +894,13 @@ big_digit_string(const struct uscale_big *a, char *buf, size_t bufsize)
  * Covered by: Uscale.div_round_even_eq, roundHalfEven (num / den).
  *
  * d = num / den rounded half to even: the quotient, plus one when twice the
- * remainder is over den, or equal to den with an odd quotient. */
+ * remainder is over den, or equal to den with an odd quotient.
+ *
+ * Differs in form: for den = 1 the twin's value is num
+ * (Uscale.div_round_even_one: quotient num, remainder 0), so the C copies
+ * num and skips the long division. The exact path meets den = 1 when
+ * k <= min(0, q) for x = mant * 2^q (Uscale.exact_den_eq_one): every normal
+ * x >= 2^(52 + k) at k <= 0, so x >= 2^48 at k = -4 (".4f"). */
 static int
 div_round_even(struct uscale_big *d, const struct uscale_big *num,
                const struct uscale_big *den)
@@ -897,6 +908,10 @@ div_round_even(struct uscale_big *d, const struct uscale_big *num,
     struct uscale_big r;
     int c;
 
+    if (den->n == 1 && den->w[0] == 1) {
+        *d = *num;
+        return 0;
+    }
     if (big_divmod(num, den, d, &r) < 0 || big_shl(&r, 1) < 0) {
         return -1;
     }
@@ -960,8 +975,8 @@ exact_round(struct uscale_big *d, uint64_t m, int q, int k)
  * Covered by: Uscale.exact_round_place (the clamp keeps the value).
  *
  * k is int64_t because mode 2's j + 1 - ndigits can be below INT_MIN. The
- * callers have k <= 290 (n >= 19, j <= 308), and the result is in
- * [-1074, 290]. */
+ * callers have k <= 309: mode 2's k <= 290 (n >= 19, j <= 308), mode 3's
+ * k = -p with p >= -309. The result is in [-1074, 309]. */
 static int
 exact_place(int q, int64_t k)
 {
@@ -995,8 +1010,8 @@ strip_zeros(char *buf, int n, int k, int *kout)
  *   digitString of Uscale.dtoa_digits:
  *   exact_path a k = strip_zeros (exact_round (mant a) (expo a) kp) kp,
  *   kp = exact_place (expo a) k
- * Covered by: Uscale.exact_path_correct; Uscale.exact_calls_fit for the
- *   2560-bit bound.
+ * Covered by: Uscale.exact_path_correct; Uscale.exact_calls_fit (mode 2) and
+ *   Uscale.mode3_fast_exact_fits (mode 3) for the 2560-bit bound.
  *
  * Writes the digits of d into buf (bufsize bytes, USCALE_FIXED_BUFSIZE is
  * enough) and sets *kout to its k; returns ndigits d, or -1 if a big
@@ -1113,51 +1128,62 @@ dtoa_mode2(uint64_t a, int nd, char *buf, size_t bufsize, int *decpt)
     return len;
 }
 
-/* Lean twin: the finite nonzero case of Uscale.dtoa_mode3
- *   (lean/Uscale/Router23.lean) with fixed = fixed_width, which is
- *   Uscale.dtoa a 3 nd (lean/Uscale/Twins.lean)
- * Covered by: Uscale.dtoa_mode3_correct (lean/Uscale/TwinsProof.lean), from
- *   Uscale.dtoa_mode3_correct_of and Uscale.fixed_correct.
+/* Lean twin: the finite nonzero case of Uscale.dtoa_mode3_fast
+ *   (lean/Uscale/Mode3Fast.lean), which is Uscale.dtoa a 3 nd
+ *   (lean/Uscale/Twins.lean)
+ * Covered by: Uscale.dtoa_mode3_correct (lean/Uscale/TwinsProof.lean), which
+ *   is Uscale.dtoa_mode3_fast_correct; Uscale.mode3_fast_exact_fits for the
+ *   exact path's 2560-bit bound.
  *
- * The place is k = -nd after the clamp, n = j + 1 - k digits:
- *   n < 0   x < 10^(k-1) rounds to 0: "" and decpt k;
- *   n = 0   x < 10^k rounds to 0 or to 10^k; one exact rounding decides,
- *           "" with decpt k or "1" with decpt k + 1;
- *   n >= 1  fixed_path for n <= 18, else the exact path at k.
- * |k| <= 2^31 - 1025 and -324 <= j <= 308, so j + 1 - k fits an int. */
+ * The place is k = -p, p = nd after the clamp. No decimal exponent: with
+ * (m, e) = unpack64 a, so x = m * 2^e, lp = log2_pow10 p and the shift
+ * s = -(e + lp + 3),
+ *   p < -309            x < 2^1024 < 10^309 rounds to 0: "" and decpt k;
+ *   p <= 400, s > 63    x * 10^p < 1/4 rounds to 0: "" and decpt k;
+ *   p <= 400, s >= 1    shiftOk e p: one uscale call, d = round(<x * 10^p>)
+ *                       is x rounded at 10^k; d = 0 is "" and decpt k, else
+ *                       the digits of d, trailing zeros stripped;
+ *   otherwise           s <= 0 or p > 400: the exact path at k, nonzero.
+ * |p| <= 2^31 - 1025, so k fits an int. s is computed only for
+ * -309 <= p <= 400, where lp is in [-1027, 1328] and e in [-1137, 960].
+ * u < 2^63 since s >= 1, so d has at most 19 digits and fits buf; the
+ * digits are stripped as the exact path strips them (strip_zeros). */
 static int
 dtoa_mode3(uint64_t a, int nd, char *buf, size_t bufsize, int *decpt)
 {
-    int k = -clamp_ndigits(nd);
-    int j, n, kk, len;
+    int p = clamp_ndigits(nd);
+    int k = -p;
+    int kk, len;
 
-    if (decimal_exponent(a, &j) < 0) {
-        return -1;
-    }
-    n = j + 1 - k;
-    if (n < 0) {
+    if (p < -309) {
         buf[0] = '\0';
         *decpt = k;
         return 0;
     }
-    if (n == 0) {
-        struct uscale_big d;
+    if (p <= 400) {
+        uint64_t m;
+        int e, lp, s;
 
-        if (exact_round(&d, mant(a), expo(a), k) < 0) {
-            return -1;
-        }
-        if (d.n == 0) {
+        unpack64(a, &m, &e);
+        lp = log2_pow10(p);
+        s = -(e + lp + 3);
+        if (s > 63) {
             buf[0] = '\0';
             *decpt = k;
             return 0;
         }
-        buf[0] = '1';
-        buf[1] = '\0';
-        *decpt = k + 1;
-        return 1;
-    }
-    if (n <= 18) {
-        return dtoa_digits(fixed_path(a, n), buf, decpt);
+        if (s >= 1) {
+            uint64_t d = u_round(uscale(m, prescale(e, p, lp)));
+
+            if (d == 0) {
+                buf[0] = '\0';
+                *decpt = k;
+                return 0;
+            }
+            len = strip_zeros(buf, digit_string(d, buf), k, &kk);
+            *decpt = kk + len;
+            return len;
+        }
     }
     len = exact_path(a, k, buf, bufsize, &kk);
     if (len < 0) {
@@ -1191,7 +1217,8 @@ uscale_dtoa_fixed(double x, int mode, int ndigits, char *buf,
     }
     n = mode == 2 ? dtoa_mode2(a, ndigits, buf, bufsize, decpt)
                   : dtoa_mode3(a, ndigits, buf, bufsize, decpt);
-    /* The bounds of Uscale.exact_calls_fit: the core always handles x. */
+    /* The bounds of Uscale.exact_calls_fit and Uscale.mode3_fast_exact_fits:
+       the core always handles x. */
     assert(n >= 0);
     return n;
 }

@@ -2,9 +2,11 @@
 The router, `_Py_dg_dtoa`: modes 2 and 3 (docs/ARCHITECTURE.md#the-router, SPEC_02 to
 SPEC_04).
 
-`dtoa_mode2 fixed b nd` and `dtoa_mode3 fixed b nd` are the Lean twins of the mode 2 and
-mode 3 branches that the router patch adds to dtoa.c, given a fixed width printer `fixed` for
-positive patterns (Cox's FixedWidth):
+`dtoa_mode2 fixed b nd` and `dtoa_mode3 fixed b nd` are routers for modes 2 and 3, given a
+fixed width printer `fixed` for positive patterns (Cox's FixedWidth). `dtoa_mode2` with
+`fixed_width` is the Lean twin of the C's mode 2. The C's mode 3 now follows
+`dtoa_mode3_fast` (Mode3Fast.lean), which needs neither j nor FixedWidth; `dtoa_mode3` stays
+as the first mode 3 router, proven with the exact FixedWidth below (`dtoa_mode3_correct_q`):
 1. Infinity, NaN and zero are dtoa.c's own quick returns (`specialOut`).
 2. Otherwise a = b % 2^63 is |x|, and j = ⌊log₁₀ |x|⌋ is `decimal_exponent a` (Exact.lean).
 3. Mode 2: n = max(1, ndigits) significant digits. Mode 3: ndigits is clamped as dtoa.c does

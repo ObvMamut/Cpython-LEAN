@@ -32,6 +32,8 @@
  *   R m q k      exact_round m q k                 -> the integer
  *   E b k        exact_path b k                    -> "digits" k
  *   D b mode nd  dtoa b mode nd, the router twin   -> "digits" decpt sign
+ *                (a second D set puts mode 3 at the edges of the four
+ *                cases of Uscale.dtoa_mode3_fast)
  * Bit patterns are 0x followed by 16 hex digits; every other number is
  * decimal. For D the C side is the router as tools/dtoa_router.patch and
  * tools/dtoa_router_modes23.patch make it, on finite nonzero b of either
@@ -114,6 +116,46 @@ pick_ndigits(uint64_t *r, int mode, uint64_t b)
         return -j - 1 + rng_range(r, -3, 22);   /* where the digits are */
     default:
         return rng_range(r, 21, 1100);
+    }
+}
+
+/* An ndigits p for mode 3 at or next to an edge of the four cases of
+ * Uscale.dtoa_mode3_fast, for |x| = m * 2^e: p < -309; s > 63; 1 <= s <= 63;
+ * s <= 0 or p > 400, where s = -(e + log2_pow10 p + 3) falls as p grows. */
+static int
+pick_mode3_edge(uint64_t *r, uint64_t b)
+{
+    uint64_t m;
+    int e, lo = -310, hi = 400;
+
+    unpack64(b, &m, &e);
+    /* lo: the last p in [-309, 400] with s > 63, or -310 if none;
+       hi: the last p with s >= 1, or -310 if none. lo <= hi. */
+    while (lo < 400 && -(e + log2_pow10(lo + 1) + 3) > 63) {
+        lo++;
+    }
+    while (hi >= -309 && -(e + log2_pow10(hi) + 3) < 1) {
+        hi--;
+    }
+    switch (rnd(r) % 10) {
+    case 0:
+        return -310;
+    case 1:
+        return -309;
+    case 2:
+        return 400;
+    case 3:
+        return 401;
+    case 4:
+        return lo;
+    case 5:
+        return lo + 1;
+    case 6:
+        return hi;
+    case 7:
+        return hi + 1;
+    default:
+        return lo < hi ? rng_range(r, lo + 1, hi) : hi + 1;
     }
 }
 
@@ -295,6 +337,25 @@ gen(unsigned long long count, uint64_t seed)
             exit(2);
         }
         printf("D 0x%016" PRIx64 " %d %d | ", b, mode, nd);
+        put_digits(buf, n);
+        printf(" %d %d\n", decpt, (int)(b >> 63));
+    }
+
+    /* D: mode 3 at the edges of its four cases. */
+    for (unsigned long long i = 0; i < count / 10; i++) {
+        uint64_t mag = pick_positive(&r);
+        uint64_t b = mag | (rnd(&r) << 63);
+        int nd = pick_mode3_edge(&r, mag);
+        char buf[USCALE_FIXED_BUFSIZE];
+        int decpt, n;
+
+        n = uscale_dtoa_fixed(bits_to_double(mag), 3, nd, buf, sizeof buf,
+                              &decpt);
+        if (n < 0) {
+            fprintf(stderr, "lean_twin_check: the core failed\n");
+            exit(2);
+        }
+        printf("D 0x%016" PRIx64 " 3 %d | ", b, nd);
         put_digits(buf, n);
         printf(" %d %d\n", decpt, (int)(b >> 63));
     }

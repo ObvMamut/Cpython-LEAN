@@ -46,6 +46,8 @@ open Uscale
 #print axioms dtoa_mode0_correct
 #print axioms dtoa_mode2_correct
 #print axioms dtoa_mode3_correct
+#print axioms dtoa_mode3_fast_correct
+#print axioms mode3_fast_exact_fits
 #print axioms mode0_ref_spec
 #print axioms mode0Spec_iff
 #print axioms mode0_ref_at_le

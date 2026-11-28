@@ -17,6 +17,7 @@ import Uscale.UnroundedOps
 import Uscale.Fixed
 import Uscale.Exact
 import Uscale.Router23
+import Uscale.Mode3Fast
 import Uscale.ShortCore
 import Uscale.Short
 import Uscale.FastTable

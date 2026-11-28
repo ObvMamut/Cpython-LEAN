@@ -6,6 +6,10 @@ unpack64, the fixed-point logarithms, prescale and the optimized 64-bit uscale, 
 methods and trimZeros. Their exact-level counterparts are `short_q` (Short.lean) and
 `fixed_width_q` (Fixed.lean), which replace uscale by its exact value uscaleQ. The glue
 theorems that the word-level and exact-level versions agree live in TwinsProof.lean.
+
+The router `dtoa` sends mode 2 to `dtoa_mode2` (Router23.lean) with `fixed_width`, and mode 3
+to `dtoa_mode3_fast` (Mode3Fast.lean), which needs neither FixedWidth nor the decimal
+exponent and is proven there directly.
 -/
 import Uscale.Fast
 import Uscale.Logs
@@ -13,6 +17,7 @@ import Uscale.Unpack
 import Uscale.UnroundedOps
 import Uscale.Router
 import Uscale.Router23
+import Uscale.Mode3Fast
 
 namespace Uscale
 
@@ -51,7 +56,7 @@ def fixed_width (b : ℕ) (n : ℕ) : ℕ × ℤ :=
 /-- Lean twin of `_Py_dg_dtoa` as the router patch makes it, for modes 0, 2 and 3. -/
 def dtoa (b : ℕ) (mode : ℕ) (nd : ℤ) : DtoaOut :=
   if mode = 2 then dtoa_mode2 fixed_width b nd
-  else if mode = 3 then dtoa_mode3 fixed_width b nd
+  else if mode = 3 then dtoa_mode3_fast b nd
   else dtoa_mode0 short_digits b
 
 end Uscale
