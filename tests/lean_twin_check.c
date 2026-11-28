@@ -34,6 +34,7 @@
  *   D b mode nd  dtoa b mode nd, the router twin   -> "digits" decpt sign
  *                (a second D set puts mode 3 at the edges of the four
  *                cases of Uscale.dtoa_mode3_fast)
+ *   G d          digit_string d                    -> "digits" n
  * Bit patterns are 0x followed by 16 hex digits; every other number is
  * decimal. For D the C side is the router as tools/dtoa_router.patch and
  * tools/dtoa_router_modes23.patch make it, on finite nonzero b of either
@@ -43,6 +44,7 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "inputs.h"
 #include "uscale.c"
@@ -168,6 +170,34 @@ static void
 put_digits(const char *s, int n)
 {
     printf("\"%.*s\"", n, s);
+}
+
+/* One G case: digit_string(d) into a buffer filled with '#' first, so that a
+ * write before the digits or past their NUL shows. The digits printed are
+ * those from buf up to the NUL, and n is the length the C returned. */
+static void
+put_digit_string(uint64_t d)
+{
+    char buf[32];
+    int n;
+
+    memset(buf, '#', sizeof buf);
+    n = digit_string(d, buf);
+    if (n < 0 || n > 20 || buf[n] != '\0') {
+        fprintf(stderr, "lean_twin_check: digit_string(%" PRIu64 ") ended "
+                "wrong\n", d);
+        exit(2);
+    }
+    for (size_t i = (size_t)n + 1; i < sizeof buf; i++) {
+        if (buf[i] != '#') {
+            fprintf(stderr, "lean_twin_check: digit_string(%" PRIu64 ") "
+                    "wrote past its NUL\n", d);
+            exit(2);
+        }
+    }
+    printf("G %" PRIu64 " | ", d);
+    put_digits(buf, (int)strlen(buf));
+    printf(" %d\n", n);
 }
 
 static void
@@ -370,13 +400,43 @@ gen(unsigned long long count, uint64_t seed)
         put_digits(buf, n);
         printf(" %d %d\n", decpt, (int)(b >> 63));
     }
+
+    /* G: digit_string on every d up to 1000; at 10^k - 1, 10^k and
+       10^k + 1, where the length changes; at 2^k - 1 and 2^k, where the
+       count's estimate t changes; at the top; and on random d of every bit
+       length. These come last, so the cases above are the same as before
+       they were added. */
+    for (uint64_t d = 0; d <= 1000; d++) {
+        put_digit_string(d);
+    }
+    for (int k = 4; k <= 19; k++) {
+        uint64_t pk = pow10_u64(k);
+
+        put_digit_string(pk - 1);
+        put_digit_string(pk);
+        put_digit_string(pk + 1);
+    }
+    for (int k = 1; k <= 63; k++) {
+        put_digit_string(((uint64_t)1 << k) - 1);
+        put_digit_string((uint64_t)1 << k);
+    }
+    put_digit_string(UINT64_MAX - 1);
+    put_digit_string(UINT64_MAX);
+    for (unsigned long long i = 0; i < count / 50; i++) {
+        /* Two statements: the order of two generator calls in one
+           expression is unspecified (docs/TESTING.md). */
+        uint64_t x = rnd(&r);
+        int sh = rng_range(&r, 0, 63);
+
+        put_digit_string(x >> sh);
+    }
     free(xs);
 }
 
 /* ---- Comparing ---- */
 
 #define LINE_MAX_LEN 4096
-#define KINDS "KLPUNTSFJRED"
+#define KINDS "KLPUNTSFJREDG"
 
 static int
 compare(const char *cpath, const char *lpath)

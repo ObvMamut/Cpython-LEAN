@@ -460,26 +460,45 @@ trim_zeros(uint64_t x, int p)
 
 /* ---- 8. Mode 0: Short (lean/Uscale/Twins.lean) ------------------------ */
 
-/* Lean twin: Uscale.digitString (lean/Uscale/Spec.lean)
- * Covered by: none needed, digitString is a definition of the specification;
- *   Uscale.Encodes and Uscale.Mode0Spec use it.
+/* Lean twin: Uscale.digit_string (lean/Uscale/Digits.lean)
+ * Covered by: Uscale.digit_string_eq: it writes digitString d and returns
+ *   ndigits d, the specification's (lean/Uscale/Spec.lean);
+ *   Uscale.digit_string_length_le: for d < 2^64 at most 20 characters, the
+ *   size of digits[].
  *
  * digitString d = (Nat.digits 10 d).reverse.map (48 + .): the decimal digits
- * of d, least significant first, then reversed, in ASCII. d = 0 gives "", as
- * in Lean. Writes them NUL-terminated into buf, which has room for
- * ndigits d + 1 bytes, and returns how many there are (Uscale.ndigits d). */
+ * of d, most significant first, in ASCII. d = 0 gives "", as in Lean. Writes
+ * them NUL-terminated into buf, which has room for ndigits d + 1 bytes, and
+ * returns how many there are. They are written two per division by 100,
+ * from the end of a local array, then copied. */
 static int
 digit_string(uint64_t d, char *buf)
 {
     char digits[20];            /* 2^64 - 1 has 20 decimal digits */
-    int n = 0;
+    char *p = digits + 20;
+    int n;
 
-    while (d != 0) {
-        digits[n++] = (char)('0' + d % 10);
-        d /= 10;
+    while (d >= 100) {
+        uint64_t q = d / 100;
+        uint32_t r = (uint32_t)(d - 100 * q);
+        uint32_t tens = (r * 103) >> 10;    /* r / 10, for r < 100 */
+
+        *--p = (char)('0' + (r - 10 * tens));
+        *--p = (char)('0' + tens);
+        d = q;
     }
+    if (d >= 10) {
+        uint32_t r = (uint32_t)d, tens = (r * 103) >> 10;
+
+        *--p = (char)('0' + (r - 10 * tens));
+        *--p = (char)('0' + tens);
+    }
+    else if (d != 0) {
+        *--p = (char)('0' + d);
+    }
+    n = (int)(digits + 20 - p);
     for (int i = 0; i < n; i++) {
-        buf[i] = digits[n - 1 - i];
+        buf[i] = p[i];
     }
     buf[n] = '\0';
     return n;
