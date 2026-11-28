@@ -48,6 +48,9 @@ size         uscale.o 23,812 -> 12,409 bytes; PR 3's dtoa.o + uscale.o is 2,545 
 diff_big     tools/diff_big.sh: 10^9 random patterns + 10^8 random subnormals, all modes, 12 shards, seeds 1000..1011:
              diffcheck           5,497,561,585 calls matched, every shard "diffcheck: OK" (1698 s)
              diffcheck_portable  5,497,561,585 calls matched, every shard "diffcheck: OK" (1667 s)
+             rerun after D-27 (the packed table), seeds 3000..3011 (build/d27/diff_big_1e9.log):
+             diffcheck           5,497,557,595 calls matched, 12 of 12 shards "diffcheck: OK" (1413 s)
+             diffcheck_portable  5,497,557,595 calls matched, 12 of 12 shards "diffcheck: OK" (1407 s)
 ```
 
 The portability agent's results, reported and spot-checked by Claude (the fixed generator gives the old cases byte for byte):
