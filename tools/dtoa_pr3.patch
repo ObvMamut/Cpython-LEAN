@@ -43,7 +43,7 @@ until the maintainers trust PRs 1 and 2.
 - No build file changes.
 
 diff --git a/Python/dtoa.c b/Python/dtoa.c
-index f0e0ea1..1f2c23e 100644
+index ba63fdc..cb87fc2 100644
 --- a/Python/dtoa.c
 +++ b/Python/dtoa.c
 @@ -41,7 +41,7 @@
@@ -315,7 +315,7 @@ index f0e0ea1..1f2c23e 100644
  
      u.d = dd;
      if (word0(&u) & Sign_bit) {
-@@ -2283,8 +2132,8 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
+@@ -2289,8 +2138,8 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
      /* Modes 2 and 3: correctly rounded digits, ties to even, from
         Python/uscale.c, with ndigits as given (it applies mode 2's
         max(1, ndigits) and mode 3's clamp itself). An empty result is mode
@@ -326,7 +326,7 @@ index f0e0ea1..1f2c23e 100644
      if (mode == 2 || mode == 3) {
          char digits[USCALE_FIXED_BUFSIZE];
          int n = uscale_dtoa_fixed(dval(&u), mode, ndigits, digits,
-@@ -2294,545 +2143,11 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
+@@ -2300,545 +2149,11 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
          }
      }
  

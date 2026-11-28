@@ -6,11 +6,14 @@ c/uscale_mul.h and c/uscale_pow10.h into Python/ and applies this with
 git apply, which also handles the CRLF endings of the PCbuild files.
 
 - Python/dtoa.c: after the quick returns for Infinity, NaN and zero, with
-  the sign already set and cleared from u, mode 0 calls uscale_dtoa_short
-  and returns its digits through nrv_alloc, that is rv_alloc, so
-  _Py_dg_freedtoa keeps working (docs/SPEC.md, SPEC_05). nrv_alloc also
-  sets *rve. Modes outside 0..9, which dtoa.c reads as mode 0 further down,
-  still take Gay's path.
+  the sign already set and cleared from u, mode 0 has uscale_dtoa_short
+  write its digits straight into a result from rv_alloc, so
+  _Py_dg_freedtoa keeps working (docs/SPEC.md, SPEC_05), and sets *rve as
+  nrv_alloc would. rv_alloc(USCALE_SHORT_BUFSIZE - 1) has room for
+  USCALE_SHORT_BUFSIZE bytes and takes the same Balloc(0) block as
+  nrv_alloc's rv_alloc(n) for every n <= 17, so only the copy goes (D-33).
+  Modes outside 0..9, which dtoa.c reads as mode 0 further down, still take
+  Gay's path.
 - No fallback: uscale_dtoa_short handles every positive finite nonzero x
   and has no failure return (c/uscale.h), so mode 0 never reaches Gay's
   code (D-26). Gay's code stays for the other modes.
@@ -123,7 +126,7 @@ index 99b2631..73e97d5 100644
        <Filter>Python</Filter>
      </ClCompile>
 diff --git a/Python/dtoa.c b/Python/dtoa.c
-index f412278..c35cfad 100644
+index f412278..10354c4 100644
 --- a/Python/dtoa.c
 +++ b/Python/dtoa.c
 @@ -133,6 +133,7 @@
@@ -134,16 +137,22 @@ index f412278..c35cfad 100644
  
  #define MALLOC PyMem_Malloc
  #define FREE PyMem_Free
-@@ -2271,6 +2272,14 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
+@@ -2271,6 +2272,20 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
          return nrv_alloc("0", rve, 1);
      }
  
 +    /* Mode 0: the shortest round-trip digits, from Python/uscale.c, which
-+       handles every finite nonzero x (uscale.h). */
++       handles every finite nonzero x (uscale.h), written in place. */
 +    if (mode == 0) {
-+        char digits[USCALE_SHORT_BUFSIZE];
-+        int n = uscale_dtoa_short(dval(&u), digits, decpt);
-+        return nrv_alloc(digits, rve, n);
++        char *digits = rv_alloc(USCALE_SHORT_BUFSIZE - 1);
++        int n;
++
++        if (digits == NULL)
++            return NULL;
++        n = uscale_dtoa_short(dval(&u), digits, decpt);
++        if (rve)
++            *rve = digits + n;
++        return digits;
 +    }
 +
      /* compute k = floor(log10(d)).  The computation may leave k
