@@ -436,10 +436,10 @@ The fix-up is rare, but it is not dead code.
 - Twin: the finite nonzero case of `dtoa_mode0` (Router.lean). Theorem: `dtoa_mode0_correct`.
 - Easy to get wrong: the precondition. x must be positive, finite and nonzero, and only `assert`s check that. The caller guarantees it: dtoa.c clears the sign and returns Infinity, NaN and zero before the new code (dtoa.c:2251–2272 at the baseline).
 
-**The dtoa.c hunk** (9 lines, `tools/dtoa_router.patch`).
+**The dtoa.c hunk** (15 lines, `tools/dtoa_router.patch`).
 - It adds `#include "uscale.h"`.
-- After the quick returns, mode 0 calls `uscale_dtoa_short` with an 18-byte buffer.
-- `nrv_alloc(digits, rve, n)` then allocates through `rv_alloc`, copies the digits up to the NUL, and sets `*rve`. So `_Py_dg_freedtoa` still works (SPEC_05).
+- After the quick returns, mode 0 allocates its result with `rv_alloc(USCALE_SHORT_BUFSIZE - 1)`, returns NULL if that fails, and has `uscale_dtoa_short` write the digits into it. It sets `*rve` to the NUL, as `nrv_alloc` does. So `_Py_dg_freedtoa` still works (SPEC_05), and no copy is made ([D-33](DECISIONS.md#d-33--2026-11-28--mode-0-writes-its-digits-in-place)).
+- Easy to get wrong: `rv_alloc(i)` has room for i + 1 bytes, so `USCALE_SHORT_BUFSIZE - 1` gives the 18 bytes uscale.h asks for. It takes the same `Balloc(0)` block that `nrv_alloc` took for 1 to 17 digits: `struct Bigint` is 32 bytes on 64-bit builds, so every i ≤ 27 gives k = 0, and 24 bytes on 32-bit ones, so every i ≤ 19 does.
 - **Ask.** Why is there no fallback to Gay's code? `uscale_dtoa_short` has no failure return: uscale.h says "It never fails for such an x", and the function returns `dtoa_digits`' digit count. Earlier versions kept a dead `if (n >= 0)` fallback; [D-26](DECISIONS.md#d-26--2026-11-28--no-mode-0-fallback-in-pr-1) removed it from PR 1. Modes 2 and 3 keep theirs in PR 2, until PR 3.
 
 ## Part 3: Checklist

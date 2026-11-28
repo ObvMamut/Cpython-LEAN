@@ -23,7 +23,7 @@ tools/cpython_uscale.sh applies both when USCALE_MODES=023.
   No build file changes: tools/dtoa_router.patch adds uscale.c already.
 
 diff --git a/Python/dtoa.c b/Python/dtoa.c
-index c35cfad..f0e0ea1 100644
+index 10354c4..ba63fdc 100644
 --- a/Python/dtoa.c
 +++ b/Python/dtoa.c
 @@ -133,7 +133,7 @@
@@ -35,8 +35,8 @@ index c35cfad..f0e0ea1 100644
  
  #define MALLOC PyMem_Malloc
  #define FREE PyMem_Free
-@@ -2280,6 +2280,20 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
-         return nrv_alloc(digits, rve, n);
+@@ -2286,6 +2286,20 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
+         return digits;
      }
  
 +    /* Modes 2 and 3: correctly rounded digits, ties to even, from

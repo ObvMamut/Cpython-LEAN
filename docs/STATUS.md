@@ -22,6 +22,7 @@ Update this at the end of every session ([CLAUDE.md](../CLAUDE.md#how-a-session-
   - The kept form has no count. Against the M6 start: random bits `short` −16.5%, integer −13% to −21%, financial −6% to −21%. The worst rows are scientific `short` +2.7% and random bits `.4f` +2.6%, within D-28's 3%.
   - `uscale.o` is 11,223 bytes, so PR 3 is 1,359 bytes over today's `dtoa.o`.
   - The sanitizer check caught an unsequenced pair of generator calls in the new test cases; fixed.
+- **[D-33](DECISIONS.md#d-33--2026-11-28--mode-0-writes-its-digits-in-place):** mode 0's router allocates the result first and has the core write into it, so `nrv_alloc`'s copy goes. Through `_Py_dg_dtoa` the `short` rows run 5% to 17% fewer instructions. PR 3 is now 1,303 bytes over today's `dtoa.o`.
   - **Measuring:** two builds of identical code differ by up to 10% on this machine. M6 judges rows by instruction count (`core_bench --row` under cachegrind) and by the median over four code layouts (`bench/core_layouts.sh`).
 
 **The table is packed** (28 Nov 2026, [D-27](DECISIONS.md#d-27--2026-11-28--a-packed-table-of-powers-of-ten)). The owner asked whether the code could be smaller. The 12,816-byte table of 801 entries is now 1,248 bytes:
@@ -252,7 +253,6 @@ The one remaining warning is Lake's advice to add `module` to files that import 
 
 1. **Claude.**
    - M6 (ROADMAP.md):
-     - the router's copy in mode 0;
      - timeboxed tries at `pow10_entry` and `trim_zeros`;
      - then the end-of-M6 runs.
    - After M6, the stretch items in ROADMAP.md (CBMC, parsing).
@@ -285,3 +285,4 @@ Nothing. Under rule 5, when a proof stalls for about an hour, write the obstacle
 - 2026-11-28: M6 started on `efficiency` (D-28) with core_bench; the exact path `cold` tried and dropped (D-29); the exact path's division a limb at a time (D-30), faster than dtoa.c on every row and 456 bytes smaller.
 - 2026-11-28: the table trimmed to [−308, 341] (D-31), 650 entries proven by the kernel; PR 3 is now 1,897 bytes over dtoa.o.
 - 2026-11-28: `digit_string` two digits per step (D-32), with its twin proven; a slowdown traced to `bit_length64`'s branches; PR 3 is now 1,359 bytes over dtoa.o.
+- 2026-11-28: mode 0 writes its digits in place (D-33); PR 3 is now 1,303 bytes over dtoa.o.

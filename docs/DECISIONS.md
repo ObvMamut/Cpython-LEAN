@@ -463,6 +463,37 @@ So the table now holds those 650 entries: 41 bases at p = −308 + 16q and 21 co
   - `pr2.sh test`: equals the tested tree, after `build/cpython-uscale` was rebuilt with that comment (its full suite again: "463 tests OK ... Result: SUCCESS");
   - `sanitize_check`: OK, after one fix to the new test code. The first run failed: under ASan and UBSan the `--gen` output differed from the plain build's, with no sanitizer report. The `G` loop drew `rnd(&r) >> rng_range(&r, 0, 63)`, two generator calls in one expression, whose order C leaves unspecified, the mistake docs/TESTING.md already records. The sanitized build at `-O1` took the other order. The calls are now two statements. The plain gcc output, and so the regenerated hashes, are unchanged, and the sanitized output now matches it on all four runs.
 
+### D-33 · 2026-11-28 · Mode 0 writes its digits in place
+
+The mode 0 router wrote the digits into an 18-byte buffer on the stack, then `nrv_alloc` allocated the result and copied them, one byte per step, until the NUL.
+- **The change** (`tools/dtoa_router.patch`, PR 1 code; the two later patches move with it):
+  - Mode 0 allocates the result first, with `rv_alloc(USCALE_SHORT_BUFSIZE - 1)`, and has `uscale_dtoa_short` write the digits straight into it. It sets `*rve` to the NUL, as `nrv_alloc` did, and returns NULL if the allocation fails, as `nrv_alloc` did.
+  - `rv_alloc(i)` has room for i + 1 bytes, so this gives the 18 bytes uscale.h asks for.
+  - It takes the same `Balloc(0)` block as `nrv_alloc`'s `rv_alloc(n)` for n from 1 to 17. `struct Bigint` is 32 bytes on 64-bit builds and 24 on 32-bit ones, so every i up to 27, or up to 19, gives k = 0. So the allocation is the same, and only the copy goes.
+  - Mode 0 only, as D-28 planned. Modes 2 and 3 would need `USCALE_FIXED_BUFSIZE` up front, `Balloc(8)`, which is past `Bigint_Kmax` = 7: a `PyMem_Malloc` and a free on every call.
+- **No Lean**: allocation is outside the model (Spec.lean's header, D-20). The core's contract is unchanged.
+- **The patches** were regenerated from their end states, as D-26 did: the three trees with only the mode 0 block changed. `dtoa_router_modes23.patch` and `dtoa_pr3.patch` change only in their context lines and line numbers. The router adds 15 lines to `dtoa.c`, against 9.
+- **Speed**, through `_Py_dg_dtoa` (`core_bench_dtoa_patched`, before and after, 6 alternating runs):
+  - Instructions per call, under cachegrind:
+
+    | Row | Before | After | Change |
+    |---|---|---|---|
+    | random bits `short` | 661 | 557 | −15.7% |
+    | financial `short` | 506 | 452 | −10.7% |
+    | scientific `short` | 475 | 451 | −5.1% |
+    | integer `short` | 601 | 501 | −16.7% |
+    | random bits `.4f` | 3,245 | 3,246 | +0.0% |
+    | financial round 2 | 467 | 472 | +1.1% |
+
+  - Time: the `short` rows were 11% to 24% faster: random bits −18.7%, financial −15.6%, scientific −10.9%, integer −24.4%. But the rows whose code did not change were 2% to 9% faster too, with the same instruction counts. Only `dtoa.o` differs between the two libraries, so that is layout. Net of it, the `short` rows gain about 5% to 18%, as the instruction counts say.
+- **Size**: PR 3's `dtoa.o` goes from 17,119 to 17,063 bytes. After PR 3, `dtoa.o` + `uscale.o` is 28,286 bytes, 1,303 over today's `dtoa.o`.
+- **Verification**:
+  - CPython, modes 0, 2 and 3: "463 tests OK ... Result: SUCCESS"; `make smelly` OK; 480,074 format lines identical to the baseline's;
+  - `pr1.sh test`: SUCCESS, 480,074 lines identical; the patch is 859 added lines;
+  - `pr2.sh test`: equals the tested tree;
+  - PR 3: the full suite SUCCESS (one more test skipped than in D-32's run, 2,889, none failed); 480,074 format lines and 600,079 strtod strings identical.
+  - The C core did not change, so the twin check, diffcheck and the cross and sanitizer runs of D-32 still apply.
+
 ## Open
 
 | Question | Decide in |
