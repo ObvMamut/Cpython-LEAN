@@ -162,10 +162,10 @@ Read its header, `mode0_try`, `mode0_search`, `mode2_ref` and `mode3_ref`, and t
 ## Part 2: PR 1's C
 
 Get the files with `python3 tools/pr1_core.py build/pr1/Python`. It writes four files:
-- `uscale.c`: 19 functions, each byte-identical to `c/uscale.c`'s ([D-24](DECISIONS.md#d-24--2026-11-28--pr-1s-file-is-cut-from-c-by-a-script));
+- `uscale.c`: 20 functions, each byte-identical to `c/uscale.c`'s ([D-24](DECISIONS.md#d-24--2026-11-28--pr-1s-file-is-cut-from-c-by-a-script));
 - `uscale.h`: the one entry point;
 - `uscale_mul.h`: two inline functions;
-- `uscale_pow10.h`: the table, generated and never edited.
+- `uscale_pow10.h`: the table, packed (every 16th entry, 5^r, and a 2-bit correction per entry; [D-27](DECISIONS.md#d-27--2026-11-28--a-packed-table-of-powers-of-ten)), generated and never edited.
 
 The change to `dtoa.c` is in `tools/dtoa_router.patch`.
 
@@ -224,8 +224,26 @@ Keep two things from `uscale.c`'s header in mind. The twins compute on ℕ and �
 
 ### 2.4 The scaler and `uscale`
 
-**`struct uscale_scaler`, `prescale(e, p, lp)`**: reads table entry p, with pm = hi · 2^64 − lo ≈ 10^p / 2^pe and pe = lp − 127, and sets the shift s = −(e + lp + 3).
-- Twin: `Uscale.Scaler`, `Uscale.prescale`. Theorem: `uscale_correct_of_shiftOk`. The table's twins are `pmHi` and `pmLo` (FastTable.lean).
+**`struct uscale_pm`, `pow10_entry(p, lp)`**: the table entry for 10^p, rebuilt from the packed header (D-27), as {hi, lo} with pm = hi · 2^64 − lo ≈ 10^p / 2^pe and pe = lp − 127.
+- Twin: `Uscale.pow10_entry`, with `pow10_rebuild` and `fixRead` (PackedTable.lean). Theorem: `pow10_entry_eq`, a kernel check that the twin gives {pmHi p, pmLo p} for all 801 p; `packShift_range`, every shift count in [0, 63]. The table's twins are `pmHi` and `pmLo` (FastTable.lean).
+- **0 ≤ p ≤ 27:** hi = 5^p << (63 − (lp − p)) and lo = 0. 10^p = 5^p · 2^p with 5^p < 2^63, so pm is a multiple of 2^64. [X] p = 17: lp = 56, so 5^17 << 24 = `0xb1a2bc2ec5000000`.
+- **Otherwise:** i = p + 400 = 16q + r. Take the base entry pm(p − r), multiply by 5^r into 192 bits (w2, w1, w0), shift right by t = lp − lp(p − r) − r, then add the 2-bit correction c and subtract 1. hi is the high word, plus 1 unless the low word is 0; lo is minus the low word, mod 2^64. [X] p = 241 (the entry 2.10 uses): base p = 240, r = 1, t = 2, c = 1:
+
+  | | Value |
+  |---|---|
+  | base pm(240) | `0x9991a6f3d6bf1765` `0xacca6da1e0a8ef2a` |
+  | × 5 | `0x2` `0xffd842c331bb74fc` `0x5ff42429634cabd2` |
+  | >> 2, + c − 1 | `0xbff610b0cc6edd3f` `0x17fd090a58d32af4`, which is pm(241) |
+  | {hi, lo} | `0xbff610b0cc6edd40`, `0xe802f6f5a72cd50c`, table[241] in 2.10 |
+
+  [X] p = −1: base p = −16, r = 15, t = 35, c = 1, giving hi = `0xcccccccccccccccd`, lo = `0x3333333333333333`, that is, pm = ⌈2^131 / 10⌉.
+- Easy to get wrong:
+  - the shift by t: `w2 << (63 - t) << 1`, two steps, because a shift by 64 is undefined when t = 0. t = 0 happens only for r = 0 (a base itself, p < 0 or p > 27).
+  - the correction: c − 1 is added as a 128-bit number, so c = 0 subtracts 1 and borrows from hi when the low word is 0. `hi += (lo < fix) - (fix >> 63)` does that carry and borrow in one line.
+  - the corrections are 0, 1 or 2, never 3: 18, 438 and 317 of the 773 rebuilt entries [X].
+
+**`struct uscale_scaler`, `prescale(e, p, lp)`**: takes the entry from `pow10_entry` and sets the shift s = −(e + lp + 3).
+- Twin: `Uscale.Scaler`, `Uscale.prescale`. Theorem: `uscale_correct_of_shiftOk`, with `pow10_entry_eq` for the entry.
 - Easy to get wrong:
   - the minus sign: pm = hi · 2^64 − lo, with hi rounded up. D-18 replaced M2's hi · 2^64 + lo;
   - the index, p − USCALE_POW10_MIN = p + 400.
@@ -442,6 +460,7 @@ Answer each without notes before PR 1 goes up.
 | 13 | Explain short_digits' three branches. Why does branch 1 need trim_zeros? | 2.8; traces 1 and 3; `trim_zeros_spec` |
 | 14 | In uscale, why can the fast path skip x · lo? What does the fix-up need that Cox's Theorem 1 does not give? | 2.4; 2.10; D-18; Fast.lean's header |
 | 15 | Why is the table in the form hi · 2^64 − lo, and how is it known to be right? How is pe computed? | 2.4; D-18; PROOF.md, "The table"; `pe_eq_log2_pow10` |
+| 15b | How does `pow10_entry` rebuild an entry from one in 16, and how is it known that every rebuilt entry is right? Why is 0 ≤ p ≤ 27 a separate path? | 2.4; D-27; `pow10_entry_eq`, `fixRead_eq` (PackedTable.lean) |
 | 16 | Which multiply runs on a 32-bit build or MSVC, and how is it tested? | 2.1; ARCHITECTURE.md, "The 64 × 128 multiply"; TESTING.md |
 | 17 | Why does PR 1 have no fallback to Gay's code, while PR 2 keeps one for modes 2 and 3? | 2.11; D-26 |
 | 18 | How is PR 1's uscale.c kept equal to c/uscale.c, which all the tests run? | D-24; `tools/pr1_core.py` |

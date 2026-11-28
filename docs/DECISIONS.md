@@ -226,6 +226,23 @@ D-17 kept a fallback to Gay's code for when the new core returns a negative valu
 - **Modes 2 and 3 keep their fallback in PR 2.** `uscale_dtoa_fixed` does have a failure return: other modes, a small buffer, and a capacity check that `exact_calls_fit` and `mode3_fast_exact_fits` prove never fails. Gay's code is still in the file until PR 3, which replaces that fallback with `assert(0)` and NULL (D-25).
 - **One mode 0 block for all three PRs.** Its comment reads correctly in each, so PRs 2 and 3 do not touch it. The three patches were regenerated from the end states that were built and tested, with only that block changed, and then all three were tested again.
 
+### D-27 · 2026-11-28 · A packed table of powers of ten
+
+The full table was 801 entries of 16 bytes, 12,816 bytes: most of what the new code adds to the binary. The owner asked whether it could be smaller, and chose to pack it if that cost at most about 3% speed.
+- **The form.** `c/uscale_pow10.h` holds 51 full entries (p = −400 + 16q), 5^r for r ≤ 27, and a 2-bit correction for each of the 801 entries, 32 to a 64-bit word: 1,248 bytes. `pow10_entry` (`c/uscale.c`) rebuilds Cox's {hi, lo}:
+  - **0 ≤ p ≤ 27:** 5^p shifted left, with lo = 0. 10^p = 5^p · 2^p and 5^p < 2^63, so the entry is exact. These are the p of everyday numbers in modes 0 and 2, and of `'f'` and `round` with a small precision.
+  - **Otherwise:** the full entry below p, times 5^r, is a 192-bit product of two 64 × 64 multiplies. It is shifted right by t = lp(p) − lp(p − r) − r, then the correction is added and one subtracted. The floor is always within one of the entry, so two bits suffice.
+- **The proof.** The Lean twin `pow10_entry` (PackedTable.lean) is word by word. `pow10_entry_eq` proves that it returns {pmHi p, pmLo p} for every p ∈ [−400, 400]. That is a kernel check of all 801 entries, about 25 s, the method of `hiFits_all`. `packShift_range` proves every shift count is in [0, 63]. The read of a packed word is proved in general (`fixRead_eq`), so the kernel checks each entry with its own correction only. A first version that evaluated whole words ran out of memory. Every proof that uses pmHi and pmLo is unchanged. The export still writes the header from the Lean definitions, and rechecks every entry through the twin.
+- **Speed** (`bench_format.py`, 8 alternating rounds, one pinned core, medians against the full table):
+  - financial, scientific and integer values: −2% to +2.3% in every mode;
+  - random bit patterns, whose p spreads over the whole range: `repr` +5.6%, `'g'` +2.3%, `'f'` +1.5%;
+  - `json.dumps` of 200,000 floats: prices and sensor readings unchanged, random bit patterns +6%.
+- **The 3% rule.** Everyday values pass it. Random bit patterns do not: `repr` is 5.6% slower, and its speedup over dtoa.c goes from 6.7× to about 6.3×. Kept anyway, because the size saving applies to every build, and a uniform spread of exponents is rare in real data. The owner can revert it in one commit.
+- **Alternatives measured.**
+  - *Without the 0 ≤ p ≤ 27 branch:* `repr` was 3% to 9% slower in every case.
+  - *A step of 27, 30 full entries:* it needs a division by 27 before the loads and was no faster. Step 16 makes the index a shift.
+  - *Trimming the range only* would save about 1.4 KB.
+
 ## Open
 
 | Question | Decide in |

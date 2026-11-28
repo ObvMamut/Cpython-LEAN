@@ -20,9 +20,9 @@
 - **Mode 3:** one such multiply at the requested decimal place whenever its shift fits in a word. No decimal exponent is computed.
 - **Everything else** (more than 18 significant digits, or a place far from the value): an exact path on 2,560-bit integers on the stack. That is enough for every double and every `ndigits`, so nothing is allocated except the result, which never exceeds 767 digits.
 
-**Why:** `'g'` and `'e'` formatting are **TODO: 1.9 to 3.7 times** faster, and `'f'` and `round` **TODO: 1.2 to 5.8 times**, depending on the input (numbers and command in the discussion thread).
+**Why:** `'g'` and `'e'` formatting are **TODO: 1.9 to 3.2 times** faster, and `'f'` and `round` **TODO: 1.2 to 6.3 times**, depending on the input (numbers and command in the discussion thread).
 
-**Output is identical:** **TODO: rerun on main.** On the pinned baseline, the new code matched `_Py_dg_dtoa` byte for byte in both modes on **TODO: 10^9** random bit patterns with random `ndigits`, random subnormals, every power of two and exponent boundary, every `round(x, n)` for n from −308 to 323, `ndigits` at the limits of dtoa.c's clamp, and the hardest doubles for each binade. That held on both the 128-bit multiply and the portable 32-bit path. The full test suite passes.
+**Output is identical:** **TODO: rerun on main.** On the pinned baseline, the new code matched `_Py_dg_dtoa` byte for byte in both modes on 10^9 random bit patterns with random `ndigits`, 10^8 random subnormals, every power of two and exponent boundary, every `round(x, n)` for n from −308 to 323, `ndigits` at the limits of dtoa.c's clamp, and the hardest doubles for each binade. That held on both the 128-bit multiply and the portable 32-bit path. The full test suite passes.
 
 **Correctness proof:** in Lean 4 (link at a fixed commit). The fixed-width printer returns the correctly rounded n-digit decimal, ties to even (`fixed_correct`). The router meets dtoa.c's contract for modes 2 and 3 for every bit pattern and every C `int` `ndigits` (`dtoa_mode2_correct`, `dtoa_mode3_correct`), with the exact path's integers proven to fit in 2,560 bits (`exact_calls_fit`, `mode3_fast_exact_fits`) and the result in 767 digits. As in PR 1, the proof covers the algorithm, not the C. The C follows the Lean definitions function by function and is tested against them directly.
 

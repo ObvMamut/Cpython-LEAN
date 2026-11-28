@@ -4,6 +4,40 @@ Update this at the end of every session ([CLAUDE.md](../CLAUDE.md#how-a-session-
 
 ## Now
 
+**The table is packed** (28 Nov 2026, [D-27](DECISIONS.md#d-27--2026-11-28--a-packed-table-of-powers-of-ten)). The owner asked whether the code could be smaller. The 12,816-byte table of 801 entries is now 1,248 bytes:
+- every 16th entry in full;
+- 5^r for r ≤ 27;
+- a 2-bit correction per entry.
+
+`pow10_entry` rebuilds each entry: the small powers 0 ≤ p ≤ 27 by a shift, the rest by two multiplies, a shift and the correction. Its Lean twin is word by word, and `pow10_entry_eq` proves, by a kernel check of all 801 entries, that it gives the entries the proofs use. Rerun by Claude:
+
+```
+check.sh     ok: 64 theorems, axioms within propext, Classical.choice, Quot.sound; no forbidden terms;
+             regenerated header identical; all checks passed (the 801-entry kernel check takes 24 s)
+twins        "lean_twin_check: OK, the C and the Lean twins agree on every case", P: 801 entries, 0 mismatches
+independent  the 801 entries rebuilt in Python from the header's arrays, against exact integers: 0 bad
+diffcheck    structured, boundaries, 10^6 random, 314,547 hard cases: "OK, all 41753762 calls matched", both multiplies
+diff_big     10^8 random + 10^7 subnormal, seeds 2000..2011: 549,754,925 calls matched, both multiplies
+cross        48 of 48 runs "identical" (host and 7 targets x 2 multiplies x 3 runs); the host's --gen
+             output is byte-identical to the one before the change, on all three runs (4,574,886 cases)
+sanitize     ASan + UBSan --gen up to 20M identical; diffcheck under UBSan and ASan + UBSan: "OK, all 47751282
+             calls matched"; sanitize_check: OK
+CPython      modes 0, 2, 3 full suite: "463 tests OK ... run=52,811 skipped=2,888 ... Result: SUCCESS";
+             PR 3 full suite: the same; pr1.sh test: SUCCESS, 480,074 lines identical; pr2.sh test: applies,
+             equals the tested tree; PR 3, seed 99: 480,074 format lines and 600,079 strtod strings identical
+strict       gcc -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow -Werror: clean (default,
+             portable, NDEBUG); Lean's clang 23 -Weverything: only -Wnrvo notes in older functions and
+             -Wreserved-identifier on CPython's _Py names
+size         uscale.o 23,812 -> 12,409 bytes; PR 3's dtoa.o + uscale.o is 2,545 bytes over the baseline's
+             dtoa.o (13,948 before); PR 1's patch 1,461 -> 845 added lines, its uscale.o 3,996 bytes
+```
+
+**Speed against the full table** (8 alternating rounds, one pinned core, medians): everyday values −2% to +2.3% in every mode; random bit patterns `repr` +5.6%, `'g'` +2.3%. `json.dumps` of prices and sensor readings unchanged; of random bit patterns +6%. That misses the owner's 3% bound on random bit patterns only, which D-27 records.
+
+**Windows and macOS in CI.** `.github/workflows/platforms.yml` (written by a subagent, reviewed by Claude): MSVC on Windows x64 (`_umul128`), ARM64 (`__umulh`) and x86 (portable), Apple clang on macOS arm64. Each runs the core against `tests/gen_reference.sha256` and builds the pinned CPython twice, to run the test subset and compare Python-level output with the baseline. Its first run is the first push.
+
+**A script bug, fixed.** `tools/cpython_uscale.sh` with a relative `USCALE_DST` failed to apply the patches, said nothing, and built the baseline. Every earlier caller passed an absolute path, so no earlier result is affected. It now makes the path absolute and stops if the patch check cannot run.
+
 **The long run and the other platforms** (28 Nov 2026). Rerun or reviewed by Claude:
 
 ```
@@ -18,7 +52,7 @@ The portability agent's results, reported and spot-checked by Claude (the fixed 
 - **Free-threaded CPython** (`--disable-gil`, modes 0, 2 and 3): `sys._is_gil_enabled()` False; the float test subset 15/15, SUCCESS; `tests/ft_stress.py`, 32 threads × 5 passes × 200,000 values, 192,000,000 results equal to the single-threaded ones.
 - **A test bug it found:** `tests/lean_twin_check.c` had two generator calls in one expression in three places, so the cases depended on the compiler's evaluation order. Now sequenced, in the order that gave the reference.
 
-**PR 1 is packaged** (28 Nov 2026, [D-24](DECISIONS.md#d-24--2026-11-28--pr-1s-file-is-cut-from-c-by-a-script)). `tools/pr1.sh` writes `build/pr1/pr1.patch` against the pinned baseline. The patch has 11 files and 1,461 added lines. 838 of them are the generated table, and `Python/uscale.c` is 236 code lines (19 functions, each byte-identical to `c/uscale.c`'s), 15.3 KB of object code. The description and NEWS entry are in [PR1_DRAFT.md](PR1_DRAFT.md). Rerun by Claude, `tools/pr1.sh test`:
+**PR 1 is packaged** (28 Nov 2026, [D-24](DECISIONS.md#d-24--2026-11-28--pr-1s-file-is-cut-from-c-by-a-script)). `tools/pr1.sh` writes `build/pr1/pr1.patch` against the pinned baseline. The patch has 11 files and 845 added lines (1,461 before D-27). 161 of them are the generated table, and `Python/uscale.c` is 271 code lines (20 functions, each byte-identical to `c/uscale.c`'s), 4.0 KB of object code in CPython's build (15.3 KB before D-27). The description and NEWS entry are in [PR1_DRAFT.md](PR1_DRAFT.md). Rerun by Claude, `tools/pr1.sh test`:
 
 ```
 pr1: the patch applies to a fresh checkout of the baseline
@@ -30,7 +64,7 @@ pr1: Python-level output identical to the baseline, 480074 lines
 
 PR 2 is packaged the same way, on top of PR 1 (`tools/pr2.sh`, [PR2_DRAFT.md](PR2_DRAFT.md)): 4 files, 854 lines added and 34 removed. `tools/pr2.sh test`: "pr1.patch, then pr2.patch, apply to a fresh checkout" and "PR 1 + PR 2 are exactly the tree built and tested in build/cpython-uscale (modes 0, 2 and 3), NEWS entries aside". After D-26 (no mode 0 fallback in PR 1, the three patches regenerated) the full suite was rerun on exactly that tree: "463 tests OK ... run=52,811 ... Result: SUCCESS". The benchmarks above ran on that tree too.
 
-**PR 3 is drafted** (`tools/dtoa_pr3.patch`, [PR3_DRAFT.md](PR3_DRAFT.md), [D-25](DECISIONS.md#d-25--2026-11-28--pr-3-other-modes-assert-then-return-null)). It deletes Gay's digit generation and the fallback from dtoa.c, 713 lines out and 28 in: `dtoa.o` drops from 28,215 to 17,119 bytes of code. `_Py_dg_strtod` and the 19 functions it reaches stay byte-identical; Claude checked that every function but `_Py_dg_dtoa` is unchanged from the baseline and only `d2b` and `lo0bits` are gone. Rerun by Claude in `build/cpython-pr3`:
+**PR 3 is drafted** (`tools/dtoa_pr3.patch`, [PR3_DRAFT.md](PR3_DRAFT.md), [D-25](DECISIONS.md#d-25--2026-11-28--pr-3-other-modes-assert-then-return-null)). It deletes Gay's digit generation and the fallback from dtoa.c, 713 lines out and 28 in: `dtoa.o` drops from 27,863 to 17,119 bytes of code. `_Py_dg_strtod` and the 19 functions it reaches stay byte-identical; Claude checked that every function but `_Py_dg_dtoa` is unchanged from the baseline and only `d2b` and `lo0bits` are gone. Rerun by Claude in `build/cpython-pr3`:
 
 ```
 CPython      USCALE_MODES=pr3 fulltest -j8: "463 tests OK ... run=52,811 skipped=2,888 ... Result: SUCCESS"; make smelly OK
@@ -41,7 +75,7 @@ after D-26   the same three again, seed 88 for the diffs: SUCCESS; 240,074 lines
 
 **After D-26 and the review guide's comment fixes**, rerun by Claude: `tools/check.sh` "ok: 62 theorems ... all checks passed"; `make -C harness twins` "OK, the C and the Lean twins agree on every case" (128,886 cases); `tools/pr1.sh test` as above, again SUCCESS and 480,074 identical lines; `tools/pr2.sh test` as above.
 
-**A review guide for the owner** is drafted: [REVIEW_GUIDE.md](REVIEW_GUIDE.md). It gives a reading order for Spec.lean and for PR 1's 19 functions, an evaluated example per statement, traces of `short_digits` and of one `uscale` call with every intermediate value printed by the code, and an 18-question checklist. Writing it turned up five comment slips and the dead mode 0 fallback. All six are fixed (`4559ab4`, D-26).
+**A review guide for the owner** is drafted: [REVIEW_GUIDE.md](REVIEW_GUIDE.md). It gives a reading order for Spec.lean and for PR 1's 20 functions, an evaluated example per statement, traces of `short_digits` and of one `uscale` call with every intermediate value printed by the code, and a 19-question checklist. Writing it turned up five comment slips and the dead mode 0 fallback. All six are fixed (`4559ab4`, D-26).
 
 **Mode 3 no longer computes the decimal exponent** (28 Nov 2026, [D-23](DECISIONS.md#d-23--2026-11-28--mode-3-without-the-decimal-exponent)). One uscale call at p = ndigits when the shift is in range, the empty result or the exact path otherwise, proven as `dtoa_mode3_fast_correct` (Mode3Fast.lean) with `DtoaMode3Correct` unchanged. Mode 3 is now faster than Gay's on every input class. Rerun by Claude on the committed code:
 
@@ -74,19 +108,20 @@ build        gcc 14.2 -O2 -std=c11 -Wall -Wextra -pedantic -Werror -Wconversion 
 
 The C agent reported, not rerun by Claude: 585,883,823 calls per multiply path with 10^8 random patterns and 10^7 random subnormals, 0 mismatches; Lean vs C on 1,054,886 cases; the full suite with only mode 0 routed, SUCCESS; Python-level output byte-identical to the baseline on 480,074 lines; UBSan (trap mode) and valgrind clean; five deliberately broken cores each caught.
 
-**M4, benchmarks** (28 Nov 2026, on the final tree after D-26; i7-12700H, Linux, one pinned core, `auto-cpufreq` running; `bench/bench_format.py`, the minimum over 6 alternating rounds of 15 runs each, results in `build/bench/d26/`; min-based and median-based speedups agree within 9%). Baseline `build/cpython` against `build/cpython-uscale` with modes 0, 2 and 3 routed:
+**M4, benchmarks** (28 Nov 2026, on the final tree after D-27; i7-12700H, Linux, one pinned core, `auto-cpufreq` running; `bench/bench_format.py`, the minimum over 6 alternating rounds of 15 runs each, results in `build/bench/d27/`; min-based and median-based speedups agree within 9%). Baseline `build/cpython` against `build/cpython-uscale` with modes 0, 2 and 3 routed:
 
 | ns per call, base → new | random bits | financial | scientific | integer |
 |---|---|---|---|---|
-| `repr(x)` (mode 0) | 877 → 131, **6.7×** | 230 → 80, **2.9×** | 229 → 117, **2.0×** | 349 → 89, **3.9×** |
-| `f"{x:.17g}"` (mode 2) | 674 → 182, 3.7× | 294 → 126, 2.3× | 332 → 173, 1.9× | 269 → 125, 2.1× |
-| `f"{x:.4f}"` (mode 3) | 2027 → 350, 5.8× | 149 → 109, 1.4× | 221 → 139, 1.6× | 286 → 147, 1.9× |
-| `round(x, 2)` (mode 3) | 2401 → 576, 4.2× | 170 → 141, 1.2× | 271 → 182, 1.5× | 379 → 213, 1.8× |
+| `repr(x)` (mode 0) | 897 → 140, **6.4×** | 235 → 82, **2.9×** | 241 → 124, **1.9×** | 370 → 92, **4.0×** |
+| `f"{x:.17g}"` (mode 2) | 621 → 191, 3.2× | 306 → 130, 2.3× | 343 → 179, 1.9× | 303 → 135, 2.2× |
+| `f"{x:.4f}"` (mode 3) | 2288 → 363, 6.3× | 154 → 114, 1.3× | 233 → 144, 1.6× | 301 → 160, 1.9× |
+| `round(x, 2)` (mode 3) | 2483 → 595, 4.2× | 175 → 148, 1.2× | 278 → 188, 1.5× | 373 → 221, 1.7× |
 
-- Mode 0, which is PR 1, is 2 to 6.7 times faster. Mode 2 is 1.9 to 3.7 times faster, and mode 3 1.2 to 5.8 times. The run after D-23 (`build/bench/d23/`) agrees within a few percent.
+- Mode 0, which is PR 1, is 1.9 to 6.4 times faster. Mode 2 is 1.9 to 3.2 times faster (3.7 by medians on random bits), and mode 3 1.2 to 6.3 times. The runs before D-27 (`build/bench/d26/`, with the full table) were within a few percent, slightly faster on random bits (D-27).
+- Whole operations on 200,000 floats (`json.dumps`, and `f"{x:.3f}"` joined into one string; the best of 7): prices with two decimals 38.4 → 17.4 ms and 34.0 → 30.0 ms; sensor-like readings 81.7 → 19.1 ms and 33.2 → 28.3 ms; random bit patterns 183.9 → 30.2 ms and 469.2 → 91.6 ms.
 - Before D-23, mode 3 was slower than Gay's on scientific `.4f` (0.85×), integer `.4f` (0.57×) and scientific `round` (0.89×).
 - Mode 3's slowest remaining inputs take the exact path with a denominator other than 1, such as integers in [2^47, 2^48) at `.4f`, through bit-by-bit division (D-23).
-- Code size: `c/uscale.c` has 716 code lines and 20.5 KB of object code, 12.8 KB of it the table; dtoa.c has 1,978 code lines and 27.0 KB, but that includes `strtod`, which stays.
+- Code size: `c/uscale.c` has 757 code lines and 12.4 KB of object code in CPython's build, 1.2 KB of it the packed table (D-27; the full table was 12.8 KB); dtoa.c has 1,978 code lines and 27.0 KB, but that includes `strtod`, which stays.
 
 
 **M1 is done** (27 Nov 2026, night). Claude wrote `lean/Uscale/Spec.lean` under D-15, and it is still a draft for the owner to review ([D-16](DECISIONS.md#d-16--2026-11-27--the-shape-of-speclean) lists its choices).
@@ -180,7 +215,7 @@ The one remaining warning is Lake's advice to add `module` to files that import 
 - **The Ruby PR's licence** is Go's BSD 3-clause ([SPEC.md](SPEC.md#m0-to-do)).
 
 **Not covered** (as of 28 Nov 2026):
-- MSVC: the `_umul128` and `__umulh` multiply paths and the PCbuild entries. There is no Windows machine;
+- MSVC and macOS until `platforms.yml` first runs green: the `_umul128` and `__umulh` multiply paths and the PCbuild entries. There is no Windows or Mac machine here;
 - dtoa.c itself on other targets. On 32-bit and big endian only the core ran, against x86_64's answers, which dtoa.c and the Lean twins agree with;
 - clang on big endian, and a host clang. Lean's clang covered aarch64 only;
 - `_decimal`'s C tests, skipped in every local build, the baseline's included: the host has no libmpdec. `_decimal` does not call dtoa;
@@ -189,6 +224,7 @@ The one remaining warning is Lake's advice to add `module` to files that import 
 ## Next
 
 1. **Claude.**
+   - Watch the first CI runs (`ci.yml`, `platforms.yml`) and fix what fails.
    - Nothing in the milestones is left on Claude's side. Optional: word-sized division in the exact path for its remaining slow inputs (D-23); trimming the table to the range each PR uses; the stretch items in ROADMAP.md (CBMC, parsing).
 2. **The owner, whenever there is time.** None of this blocks Claude.
    - Review the branch `autonomous`, then merge it into `main`. Start with the statements in `Spec.lean`, then the departures from Cox in PROOF.md and D-18's finding.
@@ -216,3 +252,4 @@ Nothing. Under rule 5, when a proof stalls for about an hour, write the obstacle
 - 2026-11-27 (night): the C core from the twins (D-21), the hard cases, rnd₆₄ against Lean core (D-22), the PR 1 draft.
 - 2026-11-28: mode 3 without the decimal exponent (D-23), proven; mode 3 is now faster than Gay's on every class.
 - 2026-11-28: PR 1 and PR 2 packaged (D-24), PR 3 drafted (D-25), no mode 0 fallback (D-26); the 10⁹ run, seven other targets, sanitizers and a free-threaded build, all clean; a review guide for the owner.
+- 2026-11-28: the table packed into 1,248 bytes (D-27), proven by a kernel check of all 801 entries; Windows and macOS CI added; a silent failure in cpython_uscale.sh fixed.

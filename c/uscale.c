@@ -244,24 +244,85 @@ struct uscale_scaler {
     int s;
 };
 
+/* Lean twin: the pair (hi, lo) that Uscale.pow10_entry returns
+ * (lean/Uscale/PackedTable.lean): the table entry pm = hi * 2^64 - lo. */
+struct uscale_pm {
+    uint64_t hi;
+    uint64_t lo;
+};
+
+/* Lean twin: Uscale.pow10_entry (lean/Uscale/PackedTable.lean): the small
+ *   powers are its first branch, the rest is Uscale.pow10_rebuild, and the
+ *   read of the correction is Uscale.fixRead.
+ * Covered by: Uscale.pow10_entry_eq, which gives {pmHi p, pmLo p}, the
+ *   entry for 10^p in Cox's form (lean/Uscale/FastTable.lean), for
+ *   |p| <= 400 and lp = log2_pow10 p; Uscale.packShift_range, every shift
+ *   count below is in [0, 63].
+ *
+ * The packed table (uscale_pow10.h) holds one entry in 16, so the
+ * entry for 10^p is rebuilt:
+ * - 0 <= p <= 27: 10^p = 5^p * 2^p with 5^p < 2^63, so
+ *   pm = 5^p * 2^(127 - (lp - p)) is a multiple of 2^64: hi is 5^p shifted
+ *   left by 63 - (lp - p), and lo = 0. This keeps the most common p as fast
+ *   as a table read.
+ * - Otherwise, with i = p - USCALE_POW10_MIN and r = i % 16, the base
+ *   entry pm(p - r) times 5^r, a 192-bit product (w2, w1, w0), shifted
+ *   right by t = lp - log2_pow10(p - r) - r, is within one of pm(p), and the
+ *   2-bit correction c in the table gives pm(p) = floor + c - 1, added to
+ *   (hi, lo) as fix = c - 1 mod 2^64. Then hi rounds the high word up when
+ *   the low word is not zero, and lo = -low word mod 2^64. */
+static struct uscale_pm
+pow10_entry(int p, int lp)
+{
+    struct uscale_pm pm;
+    unsigned int i, r;
+    int t;
+    uint64_t f, fix, w0, w1, w2, carry, hi, lo;
+
+    assert(USCALE_POW10_MIN <= p && p <= USCALE_POW10_MAX);
+    if (0 <= p && p <= 27) {
+        pm.hi = uscale_pow5[p] << (63 - (lp - p));
+        pm.lo = 0;
+        return pm;
+    }
+    i = (unsigned int)(p - USCALE_POW10_MIN);
+    r = i % USCALE_POW10_STEP;
+    t = lp - log2_pow10(p - (int)r) - (int)r;
+    f = uscale_pow5[r];
+    fix = (uscale_pow10_fix[i / 32] >> (i % 32 * 2) & 3) - 1;
+    w2 = uscale_mul64(uscale_pow10_base[i / USCALE_POW10_STEP][0], f, &w1);
+    carry = uscale_mul64(uscale_pow10_base[i / USCALE_POW10_STEP][1], f, &w0);
+    w1 += carry;
+    w2 += w1 < carry;
+    assert(0 <= t && t <= 63);
+    /* (w2, w1, w0) >> t. Shifting by 63 - t, then by 1, is defined for
+       t = 0 too. */
+    hi = w2 << (63 - t) << 1 | w1 >> t;
+    lo = w1 << (63 - t) << 1 | w0 >> t;
+    lo += fix;
+    hi += (uint64_t)(lo < fix) - (fix >> 63);
+    pm.hi = hi + (lo != 0);
+    pm.lo = 0 - lo;
+    return pm;
+}
+
 /* Lean twin: Uscale.prescale (lean/Uscale/Fast.lean),
  *   prescale e p lp = <pmHi p, pmLo p, -(e + lp + 3)>
  * Covered by: Uscale.uscale_correct_of_shiftOk (lean/Uscale/FastRange.lean),
- *   with lp = log2_pow10 p; the table is Uscale.pmHi and Uscale.pmLo
- *   (lean/Uscale/FastTable.lean), exported by tools/ExportPow10.lean.
+ *   with lp = log2_pow10 p; the entry {pmHi p, pmLo p} is pow10_entry's,
+ *   by Uscale.pow10_entry_eq (lean/Uscale/PackedTable.lean).
  *
  * |p| <= 400 for every p that Short and FixedWidth make
  * (Uscale.short_shiftOk_normal, _skewed, _subnormal, Uscale.fixed_shiftOk),
- * and mode 3 calls it only for -309 <= p <= 400, so the index is in the
- * table. */
+ * and mode 3 calls it only for -309 <= p <= 400, so p is in the table. */
 static struct uscale_scaler
 prescale(int e, int p, int lp)
 {
     struct uscale_scaler c;
+    struct uscale_pm pm = pow10_entry(p, lp);
 
-    assert(USCALE_POW10_MIN <= p && p <= USCALE_POW10_MAX);
-    c.hi = uscale_pow10[p - USCALE_POW10_MIN][0];
-    c.lo = uscale_pow10[p - USCALE_POW10_MIN][1];
+    c.hi = pm.hi;
+    c.lo = pm.lo;
     c.s = -(e + lp + 3);
     return c;
 }

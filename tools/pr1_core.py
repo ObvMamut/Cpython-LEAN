@@ -96,10 +96,9 @@ C_EDITS = [
     (
         """ * |p| <= 400 for every p that Short and FixedWidth make
  * (Uscale.short_shiftOk_normal, _skewed, _subnormal, Uscale.fixed_shiftOk),
- * and mode 3 calls it only for -309 <= p <= 400, so the index is in the
- * table. */""",
+ * and mode 3 calls it only for -309 <= p <= 400, so p is in the table. */""",
         """ * |p| <= 400 for every p that Short makes (Uscale.short_shiftOk_normal,
- * _skewed, _subnormal), so the index is in the table. */""",
+ * _skewed, _subnormal), so p is in the table. */""",
     ),
     (
         """ *   <x * 2^e * 10^p>; the shiftOk checks there give 1 <= s <= 63 for every

@@ -66,17 +66,17 @@ On the pinned baseline `cb9d78f2`, with GCC 14.2.1 and CPython's release flags (
 
 | | Baseline | PR 1 + 2 | PR 3 |
 |---|---|---|---|
-| `dtoa.c`, lines | 2,855 | 2,880 | 2,195 |
-| `dtoa.c`, code lines | 1,978 | 1,994 | 1,435 |
-| `dtoa.o`, text bytes | 26,983 | 28,215 | 17,119 |
-| `_Py_dg_dtoa`, machine code bytes (`nm -S`) | 9,655 | 10,887 | 820 |
+| `dtoa.c`, lines | 2,855 | 2,878 | 2,193 |
+| `dtoa.c`, code lines | 1,978 | 1,992 | 1,433 |
+| `dtoa.o`, text bytes | 26,983 | 27,863 | 17,119 |
+| `_Py_dg_dtoa`, machine code bytes (`nm -S`) | 9,655 | 10,535 | 820 |
 | `_Py_dg_strtod`, machine code bytes | 9,981 | 9,981 | 10,545 |
-| `uscale.o`, text bytes | none | 23,812 | 23,812 |
-| `dtoa.o` + `uscale.o` | 26,983 | 52,027 | 40,931 |
+| `uscale.o`, text bytes | none | 12,409 | 12,409 |
+| `dtoa.o` + `uscale.o` | 26,983 | 40,272 | 29,528 |
 
-- PR 3 takes 685 lines (559 code lines) and 11,096 bytes of object code out of `dtoa.o`.
+- PR 3 takes 685 lines (559 code lines) and 10,744 bytes of object code out of `dtoa.o`.
 - `_Py_dg_strtod`'s machine code grows by 564 bytes although its source is unchanged. Once `_Py_dg_dtoa` stopped calling them, GCC inlines `quorem` and `diff` into it; neither is a separate symbol in the PR 3 object.
-- Overall, the two files together are 13,948 bytes larger than the baseline's `dtoa.o`. Most of that is the powers of ten table in `uscale.o`: 801 entries of 16 bytes, so 12,816 bytes.
+- Overall, the two files together are 2,545 bytes larger than the baseline's `dtoa.o`. The powers of ten table is 1,248 bytes of `uscale.o`: every 16th entry, 5^r, and a 2-bit correction per entry, from which the code rebuilds the other entries. All 801 entries in full would be 12,816 bytes; with them, the two files were 13,948 bytes larger.
 
 ## Checks run
 
@@ -108,6 +108,6 @@ Since gh-NNNNNN (PR 1) and gh-NNNNNN (PR 2), `_Py_dg_dtoa` gets its digits from 
 
 `_Py_dg_dtoa` is private, and its callers pass only modes 0, 2 and 3. For any other mode and a finite nonzero double it now fails an assertion in a debug build and returns NULL otherwise. Before, it ran Gay's mode.
 
-`dtoa.c` goes from 2,880 to 2,195 lines, and `dtoa.o` from 28,215 to 17,119 bytes of code. The output of float formatting and parsing is unchanged. **TODO: rerun on main.** On the pinned baseline the full test suite passes, and the formatting and parsing of about 1.6 million values match the unpatched interpreter byte for byte (commands in the linked repository).
+`dtoa.c` goes from 2,878 to 2,193 lines, and `dtoa.o` from 27,863 to 17,119 bytes of code. The output of float formatting and parsing is unchanged. **TODO: rerun on main.** On the pinned baseline the full test suite passes, and the formatting and parsing of about 1.6 million values match the unpatched interpreter byte for byte (commands in the linked repository).
 
 **AI disclosure:** the patch and this analysis were prepared by Claude (Anthropic) under rules kept in the project repository. I have reviewed every line of this PR and can explain it.
