@@ -1,0 +1,888 @@
+tools/dtoa_pr3.patch: remove Gay's digit generation from Python/dtoa.c.
+
+Applies on top of tools/dtoa_router.patch and tools/dtoa_router_modes23.patch,
+against CPython cb9d78f2b75bf2185c139c8fbd3d3c0bc03f693e (CPYTHON_COMMIT in
+harness/Makefile). tools/cpython_uscale.sh applies all three when
+USCALE_MODES=pr3. This is the draft of PR 3 (docs/PR3_DRAFT.md), which waits
+until the maintainers trust PRs 1 and 2.
+
+- _Py_dg_dtoa: everything after the router's two calls is gone, that is
+  Gay's digit generation (the log10 estimate, the floating-point fast path,
+  the small integer path, the Bigint digit loops) and his modes 1 and 4 to 9.
+  The router is unchanged except for its fallback. A negative return from
+  either call now falls through to assert(0) and NULL instead of to Gay's
+  code. The mode 0 core has no failure path, and the modes 2 and 3 core
+  fails only on cases that Uscale.exact_calls_fit and
+  Uscale.mode3_fast_exact_fits rule out. Any other mode, which CPython never
+  passes (Python/pystrtod.c:1262-1289, Objects/floatobject.c:923), takes the
+  same exit for a finite nonzero double: a debug build aborts, a release
+  build returns NULL, and both callers report that as MemoryError. The quick
+  returns for Infinity, NaN and zero, *sign, *decpt, *rve and the rv_alloc
+  result are as before.
+- Removed, because only Gay's _Py_dg_dtoa used them: the static functions
+  d2b and lo0bits; the macros Exp_shift1, Exp_11, Bletch, Quick_max and
+  Int_max, with the comments that derive them; and iInc, which was defined
+  in the removed code. Found with gcc -Wunused-function -Wunused-macros in
+  seven configurations (default, NDEBUG, Py_DEBUG, Py_USING_MEMORY_DEBUGGER,
+  Py_GIL_DISABLED, and two combinations), repeated until nothing new turned
+  up, and checked against the call graph from gcc -fcallgraph-info.
+- Unchanged: _Py_dg_strtod and the 19 static functions it reaches (Balloc,
+  Bfree, multadd, s2b, hi0bits, i2b, mult, pow5mult, lshift, cmp, diff, ulp,
+  b2d, sd2b, ratio, dshift, quorem, sulp, bigcomp), the tens, bigtens and
+  tinytens tables, rv_alloc, nrv_alloc, _Py_dg_freedtoa, _PyDtoa_Init and
+  _PyDtoa_Fini. Each is byte-identical to the baseline. Every hunk outside
+  _Py_dg_dtoa and the header comment is a pure deletion.
+- Comments: the header comment gets item 10 and drops d2b from item 3. The
+  comment before _Py_dg_dtoa and its list of modes describe what is left.
+  Two comments in kept code still name removed things (sd2b's "Similar to
+  d2b", pow5mult's "For double-to-string conversion"). They are left as they
+  are so that the strtod code stays byte-identical. Eleven macros that were
+  already unused at the baseline (Nbits, Emax, Emin, Tiny0, Rounding, ULbits,
+  kshift, Storeinc, POSINF_WORD0, POSINF_WORD1, Exp_msk11) also stay, since
+  this change does not make them unused.
+- No build file changes.
+
+diff --git a/Python/dtoa.c b/Python/dtoa.c
+index 8547bf1..634b5f9 100644
+--- a/Python/dtoa.c
++++ b/Python/dtoa.c
+@@ -41,7 +41,7 @@
+  *  3. Instead of assuming that PyMem_Malloc always succeeds, we thread
+  *     PyMem_Malloc failures through the code.  The functions
+  *
+- *       Balloc, multadd, s2b, i2b, mult, pow5mult, lshift, diff, d2b
++ *       Balloc, multadd, s2b, i2b, mult, pow5mult, lshift, diff
+  *
+  *     of return type *Bigint all return NULL to indicate a malloc failure.
+  *     Similarly, rv_alloc and nrv_alloc (return type char *) return NULL on
+@@ -71,6 +71,14 @@
+  *     arithmetic cannot exceed the int range, and rv_alloc's size doubling
+  *     uses size_t. (gh-158446)
+  *
++ * 10. _Py_dg_dtoa no longer generates digits itself.  It supports modes 0,
++ *     2 and 3, the only ones Python uses, and the digits of a finite nonzero
++ *     double come from Python/uscale.c, an implementation of Russ Cox's
++ *     uscale algorithm.  Gay's digit generation has been removed, with its
++ *     other modes, the code that 8. and the clamp of 9. changed (uscale.c
++ *     applies the clamp itself), and d2b and lo0bits, which only it used.
++ *     _Py_dg_strtod and the code it uses are unchanged.  (gh-NNNNNN)
++ *
+  ***************************************************************/
+ 
+ /* Please send bug reports for the original dtoa.c code to David M. Gay (dmg
+@@ -230,12 +238,8 @@ typedef union { double d; ULong L[2]; } U;
+ 
+ /* #define P DBL_MANT_DIG */
+ /* Ten_pmax = floor(P*log(2)/log(5)) */
+-/* Bletch = (highest power of 2 < DBL_MAX_10_EXP) / 16 */
+-/* Quick_max = floor((P-1)*log(FLT_RADIX)/log(10) - 1) */
+-/* Int_max = floor(P*log(FLT_RADIX)/log(10) - 1) */
+ 
+ #define Exp_shift  20
+-#define Exp_shift1 20
+ #define Exp_msk1    0x100000
+ #define Exp_msk11   0x100000
+ #define Exp_mask  0x7ff00000
+@@ -246,20 +250,16 @@ typedef union { double d; ULong L[2]; } U;
+ #define Emin (-1022)
+ #define Etiny (-1074)  /* smallest denormal is 2**Etiny */
+ #define Exp_1  0x3ff00000
+-#define Exp_11 0x3ff00000
+ #define Ebits 11
+ #define Frac_mask  0xfffff
+ #define Frac_mask1 0xfffff
+ #define Ten_pmax 22
+-#define Bletch 0x10
+ #define Bndry_mask  0xfffff
+ #define Bndry_mask1 0xfffff
+ #define Sign_bit 0x80000000
+ #define Log2P 1
+ #define Tiny0 0
+ #define Tiny1 1
+-#define Quick_max 14
+-#define Int_max 14
+ 
+ #ifndef Flt_Rounds
+ #ifdef FLT_ROUNDS
+@@ -547,52 +547,6 @@ hi0bits(ULong x)
+     return k;
+ }
+ 
+-/* count trailing 0 bits in the 32-bit integer y, and shift y right by that
+-   number of bits. */
+-
+-static int
+-lo0bits(ULong *y)
+-{
+-    int k;
+-    ULong x = *y;
+-
+-    if (x & 7) {
+-        if (x & 1)
+-            return 0;
+-        if (x & 2) {
+-            *y = x >> 1;
+-            return 1;
+-        }
+-        *y = x >> 2;
+-        return 2;
+-    }
+-    k = 0;
+-    if (!(x & 0xffff)) {
+-        k = 16;
+-        x >>= 16;
+-    }
+-    if (!(x & 0xff)) {
+-        k += 8;
+-        x >>= 8;
+-    }
+-    if (!(x & 0xf)) {
+-        k += 4;
+-        x >>= 4;
+-    }
+-    if (!(x & 0x3)) {
+-        k += 2;
+-        x >>= 2;
+-    }
+-    if (!(x & 1)) {
+-        k++;
+-        x >>= 1;
+-        if (!x)
+-            return 32;
+-    }
+-    *y = x;
+-    return k;
+-}
+-
+ /* convert a small nonnegative integer to a Bigint */
+ 
+ static Bigint *
+@@ -1028,60 +982,6 @@ sd2b(U *d, int scale, int *e)
+     return b;
+ }
+ 
+-/* Convert a double to a Bigint plus an exponent.  Return NULL on failure.
+-
+-   Given a finite nonzero double d, return an odd Bigint b and exponent *e
+-   such that fabs(d) = b * 2**e.  On return, *bbits gives the number of
+-   significant bits of b; that is, 2**(*bbits-1) <= b < 2**(*bbits).
+-
+-   If d is zero, then b == 0, *e == -1010, *bbits = 0.
+- */
+-
+-static Bigint *
+-d2b(U *d, int *e, int *bits)
+-{
+-    Bigint *b;
+-    int de, k;
+-    ULong *x, y, z;
+-    int i;
+-
+-    b = Balloc(1);
+-    if (b == NULL)
+-        return NULL;
+-    x = b->x;
+-
+-    z = word0(d) & Frac_mask;
+-    word0(d) &= 0x7fffffff;   /* clear sign bit, which we ignore */
+-    if ((de = (int)(word0(d) >> Exp_shift)))
+-        z |= Exp_msk1;
+-    if ((y = word1(d))) {
+-        if ((k = lo0bits(&y))) {
+-            x[0] = y | z << (32 - k);
+-            z >>= k;
+-        }
+-        else
+-            x[0] = y;
+-        i =
+-            b->wds = (x[1] = z) ? 2 : 1;
+-    }
+-    else {
+-        k = lo0bits(&z);
+-        x[0] = z;
+-        i =
+-            b->wds = 1;
+-        k += 32;
+-    }
+-    if (de) {
+-        *e = de - Bias - (P-1) + k;
+-        *bits = P - k;
+-    }
+-    else {
+-        *e = de - Bias - (P-1) + 1 + k;
+-        *bits = 32*i - hi0bits(x[i-1]);
+-    }
+-    return b;
+-}
+-
+ /* Compute the ratio of two Bigints, as a double.  The result may have an
+    error of up to 2.5 ulps. */
+ 
+@@ -2157,38 +2057,12 @@ _Py_dg_freedtoa(char *s)
+     Bfree(b);
+ }
+ 
+-/* dtoa for IEEE arithmetic (dmg): convert double to ASCII string.
+- *
+- * Inspired by "How to Print Floating-Point Numbers Accurately" by
+- * Guy L. Steele, Jr. and Jon L. White [Proc. ACM SIGPLAN '90, pp. 112-126].
++/* dtoa: convert a double to decimal digits.
+  *
+- * Modifications:
+- *      1. Rather than iterating, we use a simple numeric overestimate
+- *         to determine k = floor(log10(d)).  We scale relevant
+- *         quantities using O(log2(k)) rather than O(k) multiplications.
+- *      2. For some modes > 2 (corresponding to ecvt and fcvt), we don't
+- *         try to generate digits strictly left to right.  Instead, we
+- *         compute with fewer bits and propagate the carry if necessary
+- *         when rounding the final digit up.  This is often faster.
+- *      3. Under the assumption that input will be rounded nearest,
+- *         mode 0 renders 1e23 as 1e23 rather than 9.999999999999999e22.
+- *         That is, we allow equality in stopping tests when the
+- *         round-nearest rule will give the same floating-point value
+- *         as would satisfaction of the stopping test with strict
+- *         inequality.
+- *      4. We remove common factors of powers of 2 from relevant
+- *         quantities.
+- *      5. When converting floating-point integers less than 1e16,
+- *         we use floating-point arithmetic rather than resorting
+- *         to multiple-precision integers.
+- *      6. When asked to produce fewer than 15 digits, we first try
+- *         to get by with floating-point arithmetic; we resort to
+- *         multiple-precision integer arithmetic only if we cannot
+- *         guarantee that the floating-point calculation has given
+- *         the correctly rounded result.  For k requested digits and
+- *         "uniformly" distributed input, the probability is
+- *         something like 10^(k-15) that we must resort to the Long
+- *         calculation.
++ * The interface, the special values and the result buffer are Gay's.  The
++ * digits of a finite nonzero double come from Python/uscale.c, which
++ * implements Russ Cox's uscale algorithm.  The result is allocated with
++ * rv_alloc, so that _Py_dg_freedtoa frees it.
+  */
+ 
+ /* Additional notes (METD): (1) returns NULL on failure.  (2) to avoid memory
+@@ -2208,9 +2082,6 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
+         mode:
+         0 ==> shortest string that yields d when read in
+         and rounded to nearest.
+-        1 ==> like 0, but with Steele & White stopping rule;
+-        e.g. with IEEE P754 arithmetic , mode 0 gives
+-        1e23 whereas mode 1 gives 9.999999999999999e22.
+         2 ==> max(1,ndigits) significant digits.  This gives a
+         return value similar to that of ecvt, except
+         that trailing zeros are suppressed.
+@@ -2218,36 +2089,14 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
+         gives a return value similar to that from fcvt,
+         except that trailing zeros are suppressed, and
+         ndigits can be negative.
+-        4,5 ==> similar to 2 and 3, respectively, but (in
+-        round-nearest mode) with the tests of mode 0 to
+-        possibly return a shorter string that rounds to d.
+-        With IEEE arithmetic and compilation with
+-        -DHonor_FLT_ROUNDS, modes 4 and 5 behave the same
+-        as modes 2 and 3 when FLT_ROUNDS != 1.
+-        6-9 ==> Debugging modes similar to mode - 4:  don't try
+-        fast floating-point estimate (if applicable).
+-
+-        Values of mode other than 0-9 are treated as mode 0.
+-
+-        Sufficient space is allocated to the return value
+-        to hold the suppressed trailing zeros.
++
++        Python uses no other mode.  Gay's modes 1 and 4 to 9
++        have been removed: for a finite nonzero d, any other
++        mode fails an assertion in a debug build and returns
++        NULL in a release build.
+     */
+ 
+-    int bbits, b2, b5, be, dig, i, ieps, ilim, ilim0, ilim1,
+-        j, j1, k, k0, k_check, leftright, m2, m5, s2, s5,
+-        spec_case, try_quick;
+-    Long L;
+-    int denorm;
+-    ULong x;
+-    Bigint *b, *b1, *delta, *mlo, *mhi, *S;
+-    U d2, eps, u;
+-    double ds;
+-    char *s, *s0;
+-
+-    /* set pointers to NULL, to silence gcc compiler warnings and make
+-       cleanup easier on error */
+-    mlo = mhi = S = 0;
+-    s0 = 0;
++    U u;
+ 
+     u.d = dd;
+     if (word0(&u) & Sign_bit) {
+@@ -2273,7 +2122,7 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
+     }
+ 
+     /* Mode 0: the shortest round-trip digits come from Python/uscale.c.
+-       A negative return means it did not handle x; the code below does. */
++       It never fails for the x it gets here (uscale.h). */
+     if (mode == 0) {
+         char digits[USCALE_SHORT_BUFSIZE];
+         int n = uscale_dtoa_short(dval(&u), digits, decpt);
+@@ -2285,8 +2134,8 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
+     /* Modes 2 and 3: correctly rounded digits, ties to even, from
+        Python/uscale.c, with ndigits as given (it applies mode 2's
+        max(1, ndigits) and mode 3's clamp itself). An empty result is mode
+-       3's no_digits case, *decpt = -ndigits after the clamp. A negative
+-       return means it did not handle x; the code below does. */
++       3's no_digits case, *decpt = -ndigits after the clamp. It never
++       fails for the x it gets here (uscale.h). */
+     if (mode == 2 || mode == 3) {
+         char digits[USCALE_FIXED_BUFSIZE];
+         int n = uscale_dtoa_fixed(dval(&u), mode, ndigits, digits,
+@@ -2296,545 +2145,11 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
+         }
+     }
+ 
+-    /* compute k = floor(log10(d)).  The computation may leave k
+-       one too large, but should never leave k too small. */
+-    b = d2b(&u, &be, &bbits);
+-    if (b == NULL)
+-        goto failed_malloc;
+-    if ((i = (int)(word0(&u) >> Exp_shift1 & (Exp_mask>>Exp_shift1)))) {
+-        dval(&d2) = dval(&u);
+-        word0(&d2) &= Frac_mask1;
+-        word0(&d2) |= Exp_11;
+-
+-        /* log(x)       ~=~ log(1.5) + (x-1.5)/1.5
+-         * log10(x)      =  log(x) / log(10)
+-         *              ~=~ log(1.5)/log(10) + (x-1.5)/(1.5*log(10))
+-         * log10(d) = (i-Bias)*log(2)/log(10) + log10(d2)
+-         *
+-         * This suggests computing an approximation k to log10(d) by
+-         *
+-         * k = (i - Bias)*0.301029995663981
+-         *      + ( (d2-1.5)*0.289529654602168 + 0.176091259055681 );
+-         *
+-         * We want k to be too large rather than too small.
+-         * The error in the first-order Taylor series approximation
+-         * is in our favor, so we just round up the constant enough
+-         * to compensate for any error in the multiplication of
+-         * (i - Bias) by 0.301029995663981; since |i - Bias| <= 1077,
+-         * and 1077 * 0.30103 * 2^-52 ~=~ 7.2e-14,
+-         * adding 1e-13 to the constant term more than suffices.
+-         * Hence we adjust the constant term to 0.1760912590558.
+-         * (We could get a more accurate k by invoking log10,
+-         *  but this is probably not worthwhile.)
+-         */
+-
+-        i -= Bias;
+-        denorm = 0;
+-    }
+-    else {
+-        /* d is denormalized */
+-
+-        i = bbits + be + (Bias + (P-1) - 1);
+-        x = i > 32  ? word0(&u) << (64 - i) | word1(&u) >> (i - 32)
+-            : word1(&u) << (32 - i);
+-        dval(&d2) = x;
+-        word0(&d2) -= 31*Exp_msk1; /* adjust exponent */
+-        i -= (Bias + (P-1) - 1) + 1;
+-        denorm = 1;
+-    }
+-    ds = (dval(&d2)-1.5)*0.289529654602168 + 0.1760912590558 +
+-        i*0.301029995663981;
+-    k = (int)ds;
+-    if (ds < 0. && ds != k)
+-        k--;    /* want k = floor(ds) */
+-    k_check = 1;
+-    if (k >= 0 && k <= Ten_pmax) {
+-        if (dval(&u) < tens[k])
+-            k--;
+-        k_check = 0;
+-    }
+-    j = bbits - i - 1;
+-    if (j >= 0) {
+-        b2 = 0;
+-        s2 = j;
+-    }
+-    else {
+-        b2 = -j;
+-        s2 = 0;
+-    }
+-    if (k >= 0) {
+-        b5 = 0;
+-        s5 = k;
+-        s2 += k;
+-    }
+-    else {
+-        b2 -= k;
+-        b5 = -k;
+-        s5 = 0;
+-    }
+-    if (mode < 0 || mode > 9)
+-        mode = 0;
+-
+-    try_quick = 1;
+-
+-    if (mode > 5) {
+-        mode -= 4;
+-        try_quick = 0;
+-    }
+-    leftright = 1;
+-    ilim = ilim1 = -1;  /* Values for cases 0 and 1; done here to */
+-    /* silence erroneous "gcc -Wall" warning. */
+-    switch(mode) {
+-    case 0:
+-    case 1:
+-        i = 18;
+-        ndigits = 0;
+-        break;
+-    case 2:
+-        leftright = 0;
+-        _Py_FALLTHROUGH;
+-    case 4:
+-        if (ndigits <= 0)
+-            ndigits = 1;
+-        ilim = ilim1 = i = ndigits;
+-        break;
+-    case 3:
+-        leftright = 0;
+-        _Py_FALLTHROUGH;
+-    case 5:
+-        /* -330 < k < 330 for any finite nonzero double.  Clamp ndigits so
+-           that ndigits + k + 1 stays within int range; no double has
+-           anywhere near this many decimal digits so the digits returned
+-           are unaffected (*decpt saturates in the no_digits case).  Same
+-           bound as DOUBLE_TO_STRING_PRECISION_MAX in pystrtod.c. */
+-        if (ndigits > INT_MAX - 1024)
+-            ndigits = INT_MAX - 1024;
+-        else if (ndigits < -(INT_MAX - 1024))
+-            ndigits = -(INT_MAX - 1024);
+-        i = ndigits + k + 1;
+-        ilim = i;
+-        ilim1 = i - 1;
+-        if (i <= 0)
+-            i = 1;
+-    }
+-    s0 = rv_alloc(i);
+-    if (s0 == NULL)
+-        goto failed_malloc;
+-    s = s0;
+-
+-
+-    if (ilim >= 0 && ilim <= Quick_max && try_quick) {
+-
+-        /* Try to get by with floating-point arithmetic. */
+-
+-        i = 0;
+-        dval(&d2) = dval(&u);
+-        k0 = k;
+-        ilim0 = ilim;
+-        ieps = 2; /* conservative */
+-        if (k > 0) {
+-            ds = tens[k&0xf];
+-            j = k >> 4;
+-            if (j & Bletch) {
+-                /* prevent overflows */
+-                j &= Bletch - 1;
+-                dval(&u) /= bigtens[n_bigtens-1];
+-                ieps++;
+-            }
+-            for(; j; j >>= 1, i++)
+-                if (j & 1) {
+-                    ieps++;
+-                    ds *= bigtens[i];
+-                }
+-            dval(&u) /= ds;
+-        }
+-        else if ((j1 = -k)) {
+-            dval(&u) *= tens[j1 & 0xf];
+-            for(j = j1 >> 4; j; j >>= 1, i++)
+-                if (j & 1) {
+-                    ieps++;
+-                    dval(&u) *= bigtens[i];
+-                }
+-        }
+-        if (k_check && dval(&u) < 1. && ilim > 0) {
+-            if (ilim1 <= 0)
+-                goto fast_failed;
+-            ilim = ilim1;
+-            k--;
+-            dval(&u) *= 10.;
+-            ieps++;
+-        }
+-        dval(&eps) = ieps*dval(&u) + 7.;
+-        word0(&eps) -= (P-1)*Exp_msk1;
+-        if (ilim == 0) {
+-            S = mhi = 0;
+-            dval(&u) -= 5.;
+-            if (dval(&u) > dval(&eps))
+-                goto one_digit;
+-            if (dval(&u) < -dval(&eps))
+-                goto no_digits;
+-            goto fast_failed;
+-        }
+-        if (leftright) {
+-            /* Use Steele & White method of only
+-             * generating digits needed.
+-             */
+-            dval(&eps) = 0.5/tens[ilim-1] - dval(&eps);
+-            for(i = 0;;) {
+-                L = (Long)dval(&u);
+-                dval(&u) -= L;
+-                *s++ = '0' + (int)L;
+-                if (dval(&u) < dval(&eps))
+-                    goto ret1;
+-                if (1. - dval(&u) < dval(&eps))
+-                    goto bump_up;
+-                if (++i >= ilim)
+-                    break;
+-                dval(&eps) *= 10.;
+-                dval(&u) *= 10.;
+-            }
+-        }
+-        else {
+-            /* Generate ilim digits, then fix them up. */
+-            dval(&eps) *= tens[ilim-1];
+-            for(i = 1;; i++, dval(&u) *= 10.) {
+-                L = (Long)(dval(&u));
+-                if (!(dval(&u) -= L))
+-                    ilim = i;
+-                *s++ = '0' + (int)L;
+-                if (i == ilim) {
+-                    if (dval(&u) > 0.5 + dval(&eps))
+-                        goto bump_up;
+-                    else if (dval(&u) < 0.5 - dval(&eps)) {
+-                        while(*--s == '0');
+-                        s++;
+-                        goto ret1;
+-                    }
+-                    break;
+-                }
+-            }
+-        }
+-      fast_failed:
+-        s = s0;
+-        dval(&u) = dval(&d2);
+-        k = k0;
+-        ilim = ilim0;
+-    }
+-
+-    /* Do we have a "small" integer? */
+-
+-    if (be >= 0 && k <= Int_max) {
+-        /* Yes. */
+-        ds = tens[k];
+-        if (ndigits < 0 && ilim <= 0) {
+-            S = mhi = 0;
+-            if (ilim < 0 || dval(&u) <= 5*ds)
+-                goto no_digits;
+-            goto one_digit;
+-        }
+-        for(i = 1;; i++, dval(&u) *= 10.) {
+-            L = (Long)(dval(&u) / ds);
+-            dval(&u) -= L*ds;
+-            *s++ = '0' + (int)L;
+-            if (!dval(&u)) {
+-                break;
+-            }
+-            if (i == ilim) {
+-                dval(&u) += dval(&u);
+-                if (dval(&u) > ds || (dval(&u) == ds && L & 1)) {
+-                  bump_up:
+-                    while(*--s == '9')
+-                        if (s == s0) {
+-                            k++;
+-                            *s = '0';
+-                            break;
+-                        }
+-                    ++*s++;
+-                }
+-                else {
+-                    /* Strip trailing zeros. This branch was missing from the
+-                       original dtoa.c, leading to surplus trailing zeros in
+-                       some cases. See bugs.python.org/issue40780. */
+-                    while (s > s0 && s[-1] == '0') {
+-                        --s;
+-                    }
+-                }
+-                break;
+-            }
+-        }
+-        goto ret1;
+-    }
+-
+-    m2 = b2;
+-    m5 = b5;
+-    if (leftright) {
+-        i =
+-            denorm ? be + (Bias + (P-1) - 1 + 1) :
+-            1 + P - bbits;
+-        b2 += i;
+-        s2 += i;
+-        mhi = i2b(1);
+-        if (mhi == NULL)
+-            goto failed_malloc;
+-    }
+-    if (m2 > 0 && s2 > 0) {
+-        i = m2 < s2 ? m2 : s2;
+-        b2 -= i;
+-        m2 -= i;
+-        s2 -= i;
+-    }
+-    if (b5 > 0) {
+-        if (leftright) {
+-            if (m5 > 0) {
+-                mhi = pow5mult(mhi, m5);
+-                if (mhi == NULL)
+-                    goto failed_malloc;
+-                b1 = mult(mhi, b);
+-                Bfree(b);
+-                b = b1;
+-                if (b == NULL)
+-                    goto failed_malloc;
+-            }
+-            if ((j = b5 - m5)) {
+-                b = pow5mult(b, j);
+-                if (b == NULL)
+-                    goto failed_malloc;
+-            }
+-        }
+-        else {
+-            b = pow5mult(b, b5);
+-            if (b == NULL)
+-                goto failed_malloc;
+-        }
+-    }
+-    S = i2b(1);
+-    if (S == NULL)
+-        goto failed_malloc;
+-    if (s5 > 0) {
+-        S = pow5mult(S, s5);
+-        if (S == NULL)
+-            goto failed_malloc;
+-    }
+-
+-    /* Check for special case that d is a normalized power of 2. */
+-
+-    spec_case = 0;
+-    if ((mode < 2 || leftright)
+-        ) {
+-        if (!word1(&u) && !(word0(&u) & Bndry_mask)
+-            && word0(&u) & (Exp_mask & ~Exp_msk1)
+-            ) {
+-            /* The special case */
+-            b2 += Log2P;
+-            s2 += Log2P;
+-            spec_case = 1;
+-        }
+-    }
+-
+-    /* Arrange for convenient computation of quotients:
+-     * shift left if necessary so divisor has 4 leading 0 bits.
+-     *
+-     * Perhaps we should just compute leading 28 bits of S once
+-     * and for all and pass them and a shift to quorem, so it
+-     * can do shifts and ors to compute the numerator for q.
+-     */
+-#define iInc 28
+-    i = dshift(S, s2);
+-    b2 += i;
+-    m2 += i;
+-    s2 += i;
+-    if (b2 > 0) {
+-        b = lshift(b, b2);
+-        if (b == NULL)
+-            goto failed_malloc;
+-    }
+-    if (s2 > 0) {
+-        S = lshift(S, s2);
+-        if (S == NULL)
+-            goto failed_malloc;
+-    }
+-    if (k_check) {
+-        if (cmp(b,S) < 0) {
+-            k--;
+-            b = multadd(b, 10, 0);      /* we botched the k estimate */
+-            if (b == NULL)
+-                goto failed_malloc;
+-            if (leftright) {
+-                mhi = multadd(mhi, 10, 0);
+-                if (mhi == NULL)
+-                    goto failed_malloc;
+-            }
+-            ilim = ilim1;
+-        }
+-    }
+-    if (ilim <= 0 && (mode == 3 || mode == 5)) {
+-        if (ilim < 0) {
+-            /* no digits, fcvt style */
+-          no_digits:
+-            k = -1 - ndigits;
+-            goto ret;
+-        }
+-        else {
+-            S = multadd(S, 5, 0);
+-            if (S == NULL)
+-                goto failed_malloc;
+-            if (cmp(b, S) <= 0)
+-                goto no_digits;
+-        }
+-      one_digit:
+-        *s++ = '1';
+-        k++;
+-        goto ret;
+-    }
+-    if (leftright) {
+-        if (m2 > 0) {
+-            mhi = lshift(mhi, m2);
+-            if (mhi == NULL)
+-                goto failed_malloc;
+-        }
+-
+-        /* Compute mlo -- check for special case
+-         * that d is a normalized power of 2.
+-         */
+-
+-        mlo = mhi;
+-        if (spec_case) {
+-            mhi = Balloc(mhi->k);
+-            if (mhi == NULL)
+-                goto failed_malloc;
+-            Bcopy(mhi, mlo);
+-            mhi = lshift(mhi, Log2P);
+-            if (mhi == NULL)
+-                goto failed_malloc;
+-        }
+-
+-        for(i = 1;;i++) {
+-            dig = quorem(b,S) + '0';
+-            /* Do we yet have the shortest decimal string
+-             * that will round to d?
+-             */
+-            j = cmp(b, mlo);
+-            delta = diff(S, mhi);
+-            if (delta == NULL)
+-                goto failed_malloc;
+-            j1 = delta->sign ? 1 : cmp(b, delta);
+-            Bfree(delta);
+-            if (j1 == 0 && mode != 1 && !(word1(&u) & 1)
+-                ) {
+-                if (dig == '9')
+-                    goto round_9_up;
+-                if (j > 0)
+-                    dig++;
+-                *s++ = dig;
+-                goto ret;
+-            }
+-            if (j < 0 || (j == 0 && mode != 1
+-                          && !(word1(&u) & 1)
+-                    )) {
+-                if (!b->x[0] && b->wds <= 1) {
+-                    goto accept_dig;
+-                }
+-                if (j1 > 0) {
+-                    b = lshift(b, 1);
+-                    if (b == NULL)
+-                        goto failed_malloc;
+-                    j1 = cmp(b, S);
+-                    if ((j1 > 0 || (j1 == 0 && dig & 1))
+-                        && dig++ == '9')
+-                        goto round_9_up;
+-                }
+-              accept_dig:
+-                *s++ = dig;
+-                goto ret;
+-            }
+-            if (j1 > 0) {
+-                if (dig == '9') { /* possible if i == 1 */
+-                  round_9_up:
+-                    *s++ = '9';
+-                    goto roundoff;
+-                }
+-                *s++ = dig + 1;
+-                goto ret;
+-            }
+-            *s++ = dig;
+-            if (i == ilim)
+-                break;
+-            b = multadd(b, 10, 0);
+-            if (b == NULL)
+-                goto failed_malloc;
+-            if (mlo == mhi) {
+-                mlo = mhi = multadd(mhi, 10, 0);
+-                if (mlo == NULL)
+-                    goto failed_malloc;
+-            }
+-            else {
+-                mlo = multadd(mlo, 10, 0);
+-                if (mlo == NULL)
+-                    goto failed_malloc;
+-                mhi = multadd(mhi, 10, 0);
+-                if (mhi == NULL)
+-                    goto failed_malloc;
+-            }
+-        }
+-    }
+-    else
+-        for(i = 1;; i++) {
+-            *s++ = dig = quorem(b,S) + '0';
+-            if (!b->x[0] && b->wds <= 1) {
+-                goto ret;
+-            }
+-            if (i >= ilim)
+-                break;
+-            b = multadd(b, 10, 0);
+-            if (b == NULL)
+-                goto failed_malloc;
+-        }
+-
+-    /* Round off last digit */
+-
+-    b = lshift(b, 1);
+-    if (b == NULL)
+-        goto failed_malloc;
+-    j = cmp(b, S);
+-    if (j > 0 || (j == 0 && dig & 1)) {
+-      roundoff:
+-        while(*--s == '9')
+-            if (s == s0) {
+-                k++;
+-                *s++ = '1';
+-                goto ret;
+-            }
+-        ++*s++;
+-    }
+-    else {
+-        while(*--s == '0');
+-        s++;
+-    }
+-  ret:
+-    Bfree(S);
+-    if (mhi) {
+-        if (mlo && mlo != mhi)
+-            Bfree(mlo);
+-        Bfree(mhi);
+-    }
+-  ret1:
+-    Bfree(b);
+-    *s = 0;
+-    *decpt = k + 1;
+-    if (rve)
+-        *rve = s;
+-    return s0;
+-  failed_malloc:
+-    if (S)
+-        Bfree(S);
+-    if (mlo && mlo != mhi)
+-        Bfree(mlo);
+-    if (mhi)
+-        Bfree(mhi);
+-    if (b)
+-        Bfree(b);
+-    if (s0)
+-        _Py_dg_freedtoa(s0);
++    /* Not reached in modes 0, 2 and 3. Python passes no other mode
++       (Python/pystrtod.c, Objects/floatobject.c), and Gay's modes 1 and 4
++       to 9 are gone. A caller that passes one gets NULL, which both
++       callers report as MemoryError. */
++    assert(0);
+     return NULL;
+ }
+ 
