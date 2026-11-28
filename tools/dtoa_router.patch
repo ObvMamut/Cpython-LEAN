@@ -19,7 +19,7 @@ git apply, which also handles the CRLF endings of the PCbuild files.
   $(CFLAGS_ALIASING) rule like dtoa.o's.
 - PCbuild: uscale.c wherever dtoa.c is listed (pythoncore and
   _freeze_module, with their .filters), and the headers in pythoncore.
-  Not built here: there is no Windows machine.
+  Built with MSVC in CI (.github/workflows/platforms.yml): x64, x86, ARM64.
 
 diff --git a/Makefile.pre.in b/Makefile.pre.in
 index 3b99b2d..8ce0c7b 100644
