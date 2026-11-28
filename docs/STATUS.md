@@ -4,6 +4,16 @@ Update this at the end of every session ([CLAUDE.md](../CLAUDE.md#how-a-session-
 
 ## Now
 
+**M6, on the branch `efficiency`** (28 Nov 2026, [D-28](DECISIONS.md#d-28--2026-11-28--m6-smaller-and-faster-in-proven-steps)). The owner asked whether the code could be made more efficient still. Each step is kept only under D-28's rules. Not pushed.
+- **D-29:** making the exact path `cold` was tried and dropped. It would meet the size target, but it costs 22% to 79% on long fixed outputs; the owner can choose it.
+- **[D-30](DECISIONS.md#d-30--2026-11-28--the-exact-path-divides-a-limb-at-a-time):** the exact path divides a 32-bit limb at a time (Knuth's Algorithm D), not bit by bit. It is C only, with no proof change.
+  - `.25g` was 2 to 4 times slower than dtoa.c. Through `_Py_dg_dtoa` it is now 1.9 to 2.9 times faster, and every row beats dtoa.c.
+  - `uscale.o` is 12,409 → 11,953 bytes, so PR 3 is 2,089 bytes over today's `dtoa.o` instead of 2,545.
+  - The new `tests/big_test.c` checks the division against the old method, including the add-back step.
+  - A warning found only by CPython's `-O3` build was fixed, and `pr1.sh` now also compiles at `-O3 -DNDEBUG`.
+  - D-30 lists the whole verification, which passed: diffcheck with the hard cases, `diff_big` at 10^8, cross and sanitizer checks, and the CPython suites with PR 1, 2 and 3.
+  - **Measuring:** two builds of identical code differ by up to 10% on this machine. M6 judges rows by instruction count (`core_bench --row` under cachegrind) and by the median over four code layouts (`bench/core_layouts.sh`).
+
 **The table is packed** (28 Nov 2026, [D-27](DECISIONS.md#d-27--2026-11-28--a-packed-table-of-powers-of-ten)). The owner asked whether the code could be smaller. The 12,816-byte table of 801 entries is now 1,248 bytes:
 - every 16th entry in full;
 - 5^r for r ≤ 27;
@@ -231,7 +241,13 @@ The one remaining warning is Lake's advice to add `module` to files that import 
 ## Next
 
 1. **Claude.**
-   - Nothing in the milestones is left on Claude's side. Optional: word-sized division in the exact path for its remaining slow inputs (D-23); trimming the table to the range each PR uses; the stretch items in ROADMAP.md (CBMC, parsing).
+   - M6 (ROADMAP.md):
+     - the table trimmed to [−308, 341] (its Lean side is done and checked);
+     - `digit_string` two digits per step (its Lean twin is done);
+     - the router's copy in mode 0;
+     - timeboxed tries at `pow10_entry` and `trim_zeros`;
+     - then the end-of-M6 runs.
+   - After M6, the stretch items in ROADMAP.md (CBMC, parsing).
 2. **The owner, whenever there is time.** None of this blocks Claude.
    - Review the branch `autonomous`, then merge it into `main`. Start with the statements in `Spec.lean`, then the departures from Cox in PROOF.md and D-18's finding.
    - Choose a licence for the repository (DECISIONS, Open).
@@ -258,3 +274,4 @@ Nothing. Under rule 5, when a proof stalls for about an hour, write the obstacle
 - 2026-11-28: mode 3 without the decimal exponent (D-23), proven; mode 3 is now faster than Gay's on every class.
 - 2026-11-28: PR 1 and PR 2 packaged (D-24), PR 3 drafted (D-25), no mode 0 fallback (D-26); the 10⁹ run, seven other targets, sanitizers and a free-threaded build, all clean; a review guide for the owner.
 - 2026-11-28: the table packed into 1,248 bytes (D-27), proven by a kernel check of all 801 entries; Windows and macOS CI added; a silent failure in cpython_uscale.sh fixed.
+- 2026-11-28: M6 started on `efficiency` (D-28) with core_bench; the exact path `cold` tried and dropped (D-29); the exact path's division a limb at a time (D-30), faster than dtoa.c on every row and 456 bytes smaller.

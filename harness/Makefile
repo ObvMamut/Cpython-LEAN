@@ -5,6 +5,7 @@
 #   make -C harness           build the drivers
 #   make -C harness check     run the M0 check against Python's own output
 #   make -C harness mul-test  c/uscale_mul.h against a reference, both paths
+#   make -C harness big-test  the exact path's division against a reference
 #   make -C harness diff      c/uscale.c against _Py_dg_dtoa, modes 0, 2, 3,
 #                             with both multiply paths
 #   make -C harness twins     c/uscale.c against its Lean twins
@@ -30,6 +31,7 @@ CPPFLAGS += -DPy_BUILD_CORE -I$(CPY)/Include -I$(CPY)/Include/internal \
 HDRS := oracle.h inputs.h
 
 .PHONY: all cpython check clean baseline-pinned mul-test mul-test-m32 diff \
+        big-test \
         bench core-bench-dtoa-patched \
         twins
 
@@ -113,6 +115,15 @@ $(OUT)/mul_test_portable: $(MUL_TEST_DEPS) | $(OUT)
 mul-test: $(OUT)/mul_test $(OUT)/mul_test_portable
 	$(OUT)/mul_test
 	$(OUT)/mul_test_portable
+
+# The exact path's long division against a bit-by-bit reference (D-30).
+$(OUT)/big_test: $(ROOT)/tests/big_test.c inputs.c inputs.h $(CDIR)/uscale.c \
+                 $(USCALE_HDRS) | $(OUT)
+	$(CC) $(STRICT) $(CFLAGS) -I$(CDIR) -I. -o $@ $(ROOT)/tests/big_test.c \
+	    inputs.c -lm
+
+big-test: $(OUT)/big_test
+	$(OUT)/big_test
 
 # A 32-bit build, where the portable path is the default. It needs a 32-bit
 # libc and libgcc (gcc multilib), which not every machine has.

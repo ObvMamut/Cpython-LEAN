@@ -285,6 +285,86 @@ M6's first size step, tried and dropped.
 - **Why.** The exact path is fast because GCC inlines its small helpers into the loops that call them. The bytes and the speed are the same thing there.
 - **Not kept.** Each variant fails D-28's 3% rule, so `c/uscale.c` is unchanged.
 - **For the owner.** The `cold` variant alone would meet the size target with 1 KB to spare: after PR 3, 17,119 + 8,834 is 1,030 bytes less than today's `dtoa.o`. Its long fixed outputs, 22% to 79% slower in the core, would still be faster than dtoa.c through `_Py_dg_dtoa`: about 5 times on random bits at `.4f` (1,892 against about 377 ns), and 2 times on integers (187 against about 92 ns). Under D-28 it is not kept; the owner can choose otherwise.
+### D-30 · 2026-11-28 · The exact path divides a limb at a time
+
+D-28 found the patched code slower than dtoa.c at `.25g` on three classes. The cause was D-23's leftover: `big_divmod` divided bit by bit, over every bit of the numerator, up to about 2,000, although the quotient has only 19 to 25 digits.
+- **The change** (C only; `c/uscale.c`):
+  - `big_divmod` is Knuth's Algorithm D (TAOCP vol. 2, 4.3.1) on the same 32-bit limbs. It finds one quotient limb per step. A one-limb denominator goes through the same loop, with the second limb taken as 0.
+  - `pow10_le` multiplies only the side whose power of ten is not 10^0, before the shifts. The products are the twin's. GCC inlines its one call of `big_mul_pow`, instead of two.
+  - `big_divmod` returns −1 for a zero denominator, which no caller passes, like the capacity checks of the other `big_*` helpers (D-21).
+    - CPython's build (`-O3 -Wall`) warned that `r` "may be used uninitialized". The precondition n ≥ 1 was only an `assert`, so it vanished under NDEBUG.
+    - The project's strict check compiles at `-O2`, where GCC does not warn. `tools/cpython_uscale.sh` caught it, since it stops on any warning in the uscale files.
+    - The check makes n ≥ 1 visible to GCC. It also lets GCC drop guards it had added around the loops: `exact_path` shrank by 449 bytes.
+    - The strict check now also runs at `-O3 -DNDEBUG`, by hand and in `tools/pr1.sh`.
+
+  The `big_*` helpers have no Lean twin, so no statement or proof changes. `pow10_le` keeps its twin and theorem, with a "Differs in form" note.
+- **Size.** `uscale.o` goes from 12,409 to 11,953 bytes, 456 fewer. After PR 3, `dtoa.o` + `uscale.o` is 29,072 bytes: 2,089 over today's `dtoa.o`, against 2,545 before.
+- **Tried first** (`uscale.o` bytes; the core's `.25g` on random bits, financial and scientific values, against the start, one layout):
+
+  | Variant | Bytes | `.25g` |
+  |---|---|---|
+  | the bit loop over the quotient's bits only | 13,305 | −49%, −11%, −18%; random bits still 2.2 times dtoa.c's time |
+  | the same, plus a shift when the denominator is a power of two | 14,521 | −71%, −87%, −74% |
+  | Algorithm D, first version | 13,561 | −87%, −86%, −81% |
+  | Algorithm D, compact | 12,401 | −87%, −84%, −80% |
+  | **the compact version with the zero check** (kept) | **11,953** | **−86%, −83%, −78%** |
+
+  The compact version drops three things:
+  - the one-limb special case;
+  - two whole-struct copies (81 limbs each), replaced by a shift of the limbs in use;
+  - a vectorized D8 loop, now a sequential one.
+
+  Two ideas made things worse and were dropped:
+  - `big_mul_pow` out of line saved another 104 bytes, but cost integer `.25g` 12% more instructions;
+  - a constant chunk bound in `big_mul_pow`, (2^32 − 1) / 10 for every base, cost `pow10_le` 79 instructions per call.
+- **Measuring.** Builds differ by up to 10% on a row whose machine code is the same, because GCC places and pads it differently. For example, `_Py_uscale_dtoa_short` here differs from the start's only by one block of alignment padding, yet the `short` rows moved 2% to 5% in a single A/B. So this step is judged two ways, and the later M6 steps will be too:
+  - `bench/core_layouts.sh` repeats `bench/core_ab.py`'s A/B (4 alternating runs) under four code layouts and takes each row's median;
+  - `core_bench --row` gives each row's instruction count under cachegrind (docs/TESTING.md).
+- **Speed, core alone** (start against kept):
+
+  | Row | ns, 64-byte layout | Median change, 4 layouts | Instructions per call |
+  |---|---|---|---|
+  | random bits `.25g` | 2,547 → 349 | −86.7% | 56,021 → 6,127 |
+  | financial `.25g` | 652 → 110 | −83.3% | 7,536 → 1,653 |
+  | scientific `.25g` | 580 → 126 | −79.8% | 7,959 → 1,753 |
+  | integer `.4f` | 56.5 → 54.0 | −8.0% | 822 → 773 |
+  | scientific `.4f` | 39.7 → 41.6 | −4.5% | 463 → 453 |
+  | integer `.25g` | 60.0 → 59.4 | +1.4% | 986 → 976 |
+  | random bits `.4f` | 198 → 204 | +0.4% | 2,665 → 2,664 |
+  | random bits round 2 | 196 → 200 | +2.7% | 2,660 → 2,662 |
+  | the 12 other rows | | −2.0% to +2.7% | the same, or +4 (padding) on the `short` rows |
+
+  No row is more than 3% slower by median, and none runs more instructions apart from the padding.
+- **Through `_Py_dg_dtoa`**, against the baseline's dtoa.c (`core_bench_dtoa` and `core_bench_dtoa_patched`, 4 alternating runs). The patched code is now faster on every row. At `.25g`, where it was 4 times slower:
+
+  | Class | dtoa.c | Patched | Speedup |
+  |---|---|---|---|
+  | random bits | 669 ns | 351 ns | 1.9× |
+  | financial | 270 ns | 118 ns | 2.3× |
+  | scientific | 249 ns | 131 ns | 1.9× |
+  | integer | 193 ns | 66 ns | 2.9× |
+
+  The other 16 rows are 2.3 to 16 times faster, for example random bits at mode 0, 748 → 46 ns.
+- **Testing.** Random inputs almost never take Algorithm D's add-back step, D6: about 2 in 2^32 quotient limbs do. So `tests/big_test.c` (`make -C harness big-test`) compares `big_divmod` with binary long division, the method it replaced, on three sets:
+  - a family built to take D6 (11,352 cases);
+  - structured limbs (200,000);
+  - the exact path's own shapes (200,000).
+
+  It was checked against two mutated copies of the C:
+  - with D6 removed, 42,457 cases differ;
+  - with D3's two-limb test removed, 13,051 differ.
+
+  The rest of the verification list, rerun by Claude:
+  - diffcheck with the hard cases: "OK, all 41753762 calls matched", both multiplies;
+  - `diff_big`: 10^8 + 10^7 subnormals, seeds 5000..5011, 549,754,695 calls matched with each multiply;
+  - `lean_twin_check --gen`: all three runs match `tests/gen_reference.sha256`. The twin check itself ran on the clean Lean tree: "OK, the C and the Lean twins agree on every case";
+  - `cross_check`: 48 of 48 runs identical;
+  - `sanitize_check`: OK, with diffcheck "OK, all 47751282 calls matched" under UBSan and under ASan + UBSan;
+  - CPython, modes 0, 2 and 3: "463 tests OK ... run=52,811 ... Result: SUCCESS", `make smelly` OK;
+  - `pr1.sh test`: SUCCESS, 480,074 lines identical;
+  - `pr2.sh test`: equals the tested tree, now 883 added lines;
+  - PR 3: the full suite SUCCESS; 480,074 format lines and 600,079 strtod strings identical, seed 99.
+
 ## Open
 
 | Question | Decide in |

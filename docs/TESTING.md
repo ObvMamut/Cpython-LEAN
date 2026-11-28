@@ -55,6 +55,7 @@ build/cpython/python -I tools/tie_cases.py        # the mode 0 tie rule (SPEC_01
 
 # M3 and M5: the new C
 make -C harness mul-test                          # the multiply, native and forced portable paths
+make -C harness big-test                          # the exact path's division against a bit-by-bit reference (3 s)
 python3 -I tools/hard_cases.py > build/hard_cases.txt   # the hard cases (3 s, deterministic)
 make -C harness diff DIFF_ARGS="--cases $PWD/build/hard_cases.txt"   # c/uscale.c vs _Py_dg_dtoa, modes 0, 2, 3, both multiply paths
 make -C harness diff DIFF_ARGS="--count 100000000 --subnormals 10000000"   # the big random run
@@ -82,6 +83,7 @@ build/cpython/python -I bench/bench_format.py     # timings, one interpreter at 
 | `tests/lean_twin_check.c`, `tools/LeanTwinDump.lean` | The C against the Lean twins, from `unpack64` to the router, through the Lean interpreter ([D-21](DECISIONS.md#d-21--2026-11-27--the-c-core)). |
 | `tools/hard_cases.py` | The hardest printing cases for every binade, by exact search. |
 | `tests/mul_test.c` | `c/uscale_mul.h` against a reference built from 16-bit pieces. |
+| `tests/big_test.c` | The exact path's `big_divmod`, Knuth's Algorithm D, against binary long division ([D-30](DECISIONS.md#d-30--2026-11-28--the-exact-path-divides-a-limb-at-a-time)). Random inputs almost never take its add-back step, so one set is built to take it; with that step removed from a copy of the C, the test fails. The other sets are structured limbs and the exact path's own shapes, m · 2^a · 5^b over 2^c · 5^d. |
 | `tests/py_strtod_diff.py` | The bits of `float(s)` for about 900,000 decimal strings (hard cases, exact halfway points written out and nudged, random decimals), written to a file on each interpreter: PR 3 must leave the parser unchanged. |
 | `tests/py_format_diff.py` | Python-level output, `repr`, `str`, `e`/`f`/`g`/`%` and `round`, written to a file on each interpreter, for a byte comparison of the baseline with the patched build. |
 | `tools/cpython_uscale.sh` | Builds the pinned CPython with the router patches applied, then runs its tests. `USCALE_DST` and `USCALE_CONFIGURE` keep other configurations in their own trees. |
@@ -160,3 +162,7 @@ build/cpython-ft/python -I -X gil=0 tests/ft_stress.py   # 16 threads format the
   - `core_bench_dtoa_patched` calls the patched `_Py_dg_dtoa` of `build/cpython-uscale`, as `tools/cpython_uscale.sh` last built it.
 
   Run each pinned (`taskset -c 7 build/harness/core_bench --json out.json`), and compare two runs with `bench/compare.py`. Two runs of the same build agree within 2% on every row.
+
+  To compare two versions, `bench/core_ab.py A B` alternates the two binaries, four runs each by default, and takes each row's minimum. Two builds can still differ by up to 10% on a row whose code did not change, because GCC lays out and pads the unchanged functions differently (D-30). So M6 judges a step two ways:
+  - `bench/core_layouts.sh A/uscale.c B/uscale.c` repeats the A/B under four code layouts, built with different function and loop alignments, and prints each row's median change;
+  - `core_bench --row "<class> / <op>"` runs one row alone, for its instruction count under `valgrind --tool=cachegrind`.

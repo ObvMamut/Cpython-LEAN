@@ -51,6 +51,7 @@ j is computed exactly by `decimal_exponent`: one big-integer comparison with a p
 **Exact (mode 2 with n > 18, mode 3 when the shift is out of range).**
 - In mode 2 this path is rare. In mode 3 it is not: a large x with many decimals lands here, such as an integer above 2^48 at `.4f`. Those have a denominator of 1 after the clamp, and the C skips the division for them (D-23).
 - x = m × 2^q has a finite decimal expansion. So the digits are round_even(x × 10^s) for the right power s, computed with integers.
+- The one division, num / den rounded half to even, is Knuth's Algorithm D on 32-bit limbs: one quotient limb per step, so its cost follows the quotient's 19 to 25 digits rather than the numerator's bits ([D-30](DECISIONS.md#d-30--2026-11-28--the-exact-path-divides-a-limb-at-a-time)).
 - It is about 150 lines, and close to its own specification.
 - Covered by `exact_path_correct`.
 
@@ -58,7 +59,7 @@ j is computed exactly by `decimal_exponent`: one big-integer comparison with a p
 - Once s ≥ −q, x × 10^s is an integer and every further digit is zero. Since −q ≤ 1074, at most 1074 digits after the point, or about 767 significant digits, can be nonzero.
 - So clamp s to at most −q first. The output does not change, because trailing zeros are stripped.
 - After the clamp, the largest integer is m × 5^1074 < 2^2547, for the smallest subnormals at 1074 places.
-- A fixed buffer of 2,560 bits (40 limbs of 64 bits) is therefore enough, and the exact path needs no heap either.
+- A fixed buffer of 2,560 bits is therefore enough: 80 limbs of 32 bits, plus one for intermediates (D-21). The exact path needs no heap either.
 - The clamp and the bound belong inside `exact_path_correct` ([PROOF.md](PROOF.md#theorem-map)).
 
 ## Result buffer
@@ -133,8 +134,7 @@ Three mechanisms tie the C to the Lean definitions. **None of them is a proof**,
 | Question | Decided in |
 |---|---|
 | The name of the upstream C file. The patches use `Python/uscale.c` for now. | PR 1 |
-| Word-sized division in the exact path, for its remaining slow inputs (D-23). | later |
 
-Decided in M3: the Lean twins run in a subprocess under the interpreter (D-21). Decided in M5: j by one exact comparison (D-21), and mode 3 without j (D-23).
+Decided in M6: word-sized division in the exact path, Knuth's Algorithm D (D-30). Decided in M3: the Lean twins run in a subprocess under the interpreter (D-21). Decided in M5: j by one exact comparison (D-21), and mode 3 without j (D-23).
 
 Decided in M0: the harness links a pinned CPython build statically and starts an interpreter, so `_PyDtoa_Init` sets up the pools ([D-11](DECISIONS.md#d-11--2026-11-27--the-harness-links-a-pinned-cpython-build)).

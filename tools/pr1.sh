@@ -78,13 +78,16 @@ run_test() {
     rm -rf "$fresh"
     echo "pr1: the patch applies to a fresh checkout of the baseline"
 
-    for opt in "" -DUSCALE_PORTABLE_MUL -DNDEBUG; do
+    # -O3 -DNDEBUG too: some of GCC's warnings, -Wmaybe-uninitialized
+    # among them, only come with the release optimizations (D-30).
+    for opt in "" -DUSCALE_PORTABLE_MUL -DNDEBUG "-O3 -DNDEBUG"; do
+        # shellcheck disable=SC2086
         gcc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -Wconversion \
             -Wsign-conversion -Wshadow -Wmissing-prototypes $opt \
             -I"$OUT/Python" -c "$OUT/Python/uscale.c" -o "$OUT/uscale.o"
     done
     echo "pr1: the cut core compiles cleanly with strict warnings" \
-         "(default, portable multiply, NDEBUG)"
+         "(default, portable multiply, NDEBUG, -O3 NDEBUG)"
 
     USCALE_DST=$ROOT/build/cpython-pr1 USCALE_SRC=$OUT/Python USCALE_MODES=0 \
         "$ROOT/tools/cpython_uscale.sh" test

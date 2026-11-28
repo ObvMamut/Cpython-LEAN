@@ -18,7 +18,8 @@
  * digits), .4f (mode 3, 4), round 2 (mode 3, 2, the dtoa call inside
  * round(x, 2)) and .25g (mode 2, 25 digits: past FixedWidth's 18, so the
  * decimal exponent and the exact path). --json writes them in bench_format.py's format, so
- * bench/compare.py compares two runs.
+ * bench/compare.py compares two runs. --row "<class> / <op>" runs that row
+ * alone, for an instruction count under valgrind (D-30).
  *
  * Harness code, not the implementation: no Lean twin (docs/TESTING.md). */
 #ifdef CORE_BENCH_DTOA
@@ -156,7 +157,7 @@ main(int argc, char **argv)
 {
     uint64_t seed = 20261127;
     int rounds = 15;
-    const char *json = NULL;
+    const char *json = NULL, *only = NULL;
     static double xs[N_CLASSES][N_INPUTS];
     double best[N_CLASSES][N_OPS];
     unsigned long check = 0;
@@ -172,9 +173,12 @@ main(int argc, char **argv)
         else if (strcmp(argv[i], "--json") == 0 && i + 1 < argc) {
             json = argv[++i];
         }
+        else if (strcmp(argv[i], "--row") == 0 && i + 1 < argc) {
+            only = argv[++i];
+        }
         else {
             fprintf(stderr, "usage: %s [--seed S] [--rounds R] "
-                    "[--json PATH]\n", argv[0]);
+                    "[--json PATH] [--row ROW]\n", argv[0]);
             return 2;
         }
     }
@@ -201,7 +205,15 @@ main(int argc, char **argv)
     for (int r = 0; r < rounds; r++) {
         for (int c = 0; c < N_CLASSES; c++) {
             for (int o = 0; o < N_OPS; o++) {
-                double t0 = now_ns();
+                char row[64];
+                double t0;
+
+                snprintf(row, sizeof row, "%s / %s", class_names[c],
+                         ops[o].name);
+                if (only != NULL && strcmp(row, only) != 0) {
+                    continue;
+                }
+                t0 = now_ns();
 
                 check += run(&ops[o], xs[c], N_INPUTS);
                 t0 = (now_ns() - t0) / N_INPUTS;
@@ -216,8 +228,10 @@ main(int argc, char **argv)
 #endif
     for (int c = 0; c < N_CLASSES; c++) {
         for (int o = 0; o < N_OPS; o++) {
-            printf("%-12s / %-8s %8.1f ns\n", class_names[c], ops[o].name,
-                   best[c][o]);
+            if (best[c][o] < 1e300) {
+                printf("%-12s / %-8s %8.1f ns\n", class_names[c],
+                       ops[o].name, best[c][o]);
+            }
         }
     }
     printf("checksum %lu\n", check);
@@ -227,13 +241,17 @@ main(int argc, char **argv)
             perror(json);
             return 1;
         }
+        const char *sep = "";
+
         fprintf(f, "{\"seed\": %llu, \"rounds\": %d, \"ns_per_call\": {",
                 (unsigned long long)seed, rounds);
         for (int c = 0; c < N_CLASSES; c++) {
             for (int o = 0; o < N_OPS; o++) {
-                fprintf(f, "%s\"%s / %s\": %.2f",
-                        c == 0 && o == 0 ? "" : ", ", class_names[c],
-                        ops[o].name, best[c][o]);
+                if (best[c][o] < 1e300) {
+                    fprintf(f, "%s\"%s / %s\": %.2f", sep, class_names[c],
+                            ops[o].name, best[c][o]);
+                    sep = ", ";
+                }
             }
         }
         fprintf(f, "}}\n");
