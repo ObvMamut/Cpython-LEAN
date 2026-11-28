@@ -23,6 +23,6 @@
 # The core's answers do not change when its code does, so these lines do
 # not either. Regenerate them only when lean_twin_check.c changes the cases
 # it writes, and never to make a run pass.
-8d9916d38a7f8cb87c92b0866707c2c6949af548956f59592f4ff8797c0a0627 128886 --count 100000 --seed 20261127
-6016bec8c0366a75ad6c26d53b3d87051e49ed2ed75ecc768a1d3ac81ef8534c 470886 --count 400000 --seed 7
-35beca577a1bb9cebe7aee9378e5412d6db9395f703ace99947f2ad4033cb642 4574886 --count 4000000 --seed 11
+4ad1a26b9d09c0f366fcf04554ff9342cf709ba47e91922f009b5e9a628aa0aa 128735 --count 100000 --seed 20261127
+6ba79de29d1d9ff17a0f9288139ab03213c2bb020909c4db8a7cc69b7872c6b7 470735 --count 400000 --seed 7
+6505adcd06b7118ab4c70934ced64c123bb5de6ef8e5f0f7a4bd247fee452fee 4574735 --count 4000000 --seed 11

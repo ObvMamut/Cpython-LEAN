@@ -225,33 +225,33 @@ Keep two things from `uscale.c`'s header in mind. The twins compute on ℕ and �
 ### 2.4 The scaler and `uscale`
 
 **`struct uscale_pm`, `pow10_entry(p, lp)`**: the table entry for 10^p, rebuilt from the packed header (D-27), as {hi, lo} with pm = hi · 2^64 − lo ≈ 10^p / 2^pe and pe = lp − 127.
-- Twin: `Uscale.pow10_entry`, with `pow10_rebuild` and `fixRead` (PackedTable.lean). Theorem: `pow10_entry_eq`, a kernel check that the twin gives {pmHi p, pmLo p} for all 801 p; `packShift_range`, every shift count in [0, 63]. The table's twins are `pmHi` and `pmLo` (FastTable.lean).
+- Twin: `Uscale.pow10_entry`, with `pow10_rebuild` and `fixRead` (PackedTable.lean). Theorem: `pow10_entry_eq`, a kernel check that the twin gives {pmHi p, pmLo p} for all 650 p in [−308, 341]; `packShift_range`, every shift count in [0, 63]. The table's twins are `pmHi` and `pmLo` (FastTable.lean).
 - **0 ≤ p ≤ 27:** hi = 5^p << (63 − (lp − p)) and lo = 0. 10^p = 5^p · 2^p with 5^p < 2^63, so pm is a multiple of 2^64. [X] p = 17: lp = 56, so 5^17 << 24 = `0xb1a2bc2ec5000000`.
-- **Otherwise:** i = p + 400 = 16q + r. Take the base entry pm(p − r), multiply by 5^r into 192 bits (w2, w1, w0), shift right by t = lp − lp(p − r) − r, then add the 2-bit correction c and subtract 1. hi is the high word, plus 1 unless the low word is 0; lo is minus the low word, mod 2^64. [X] p = 241 (the entry 2.10 uses): base p = 240, r = 1, t = 2, c = 1:
+- **Otherwise:** i = p + 308 = 16q + r. Take the base entry pm(p − r), multiply by 5^r into 192 bits (w2, w1, w0), shift right by t = lp − lp(p − r) − r, then add the 2-bit correction c and subtract 1. hi is the high word, plus 1 unless the low word is 0; lo is minus the low word, mod 2^64. [X] p = 241 (the entry 2.10 uses): base p = 236, r = 5, t = 12, c = 2:
 
   | | Value |
   |---|---|
-  | base pm(240) | `0x9991a6f3d6bf1765` `0xacca6da1e0a8ef2a` |
-  | × 5 | `0x2` `0xffd842c331bb74fc` `0x5ff42429634cabd2` |
-  | >> 2, + c − 1 | `0xbff610b0cc6edd3f` `0x17fd090a58d32af4`, which is pm(241) |
+  | base pm(236) | `0xfb9b7cd9a4a7443c` `0x169840ef017da3b2` |
+  | × 5^5 | `0xbff` `0x610b0cc6edd3f17f` `0xd090a58d32af3bda` |
+  | >> 12, + c − 1 | `0xbff610b0cc6edd3f` `0x17fd090a58d32af4`, which is pm(241) |
   | {hi, lo} | `0xbff610b0cc6edd40`, `0xe802f6f5a72cd50c`, table[241] in 2.10 |
 
-  [X] p = −1: base p = −16, r = 15, t = 35, c = 1, giving hi = `0xcccccccccccccccd`, lo = `0x3333333333333333`, that is, pm = ⌈2^131 / 10⌉.
+  [X] p = −1: base p = −4, r = 3, t = 7, c = 1, giving hi = `0xcccccccccccccccd`, lo = `0x3333333333333333`, that is, pm = ⌈2^131 / 10⌉.
 - Easy to get wrong:
   - the shift by t: `w2 << (63 - t) << 1`, two steps, because a shift by 64 is undefined when t = 0. t = 0 happens only for r = 0 (a base itself, p < 0 or p > 27).
   - the correction: c − 1 is added as a 128-bit number, so c = 0 subtracts 1 and borrows from hi when the low word is 0. `hi += (lo < fix) - (fix >> 63)` does that carry and borrow in one line.
-  - the corrections are 0, 1 or 2, never 3: 18, 438 and 317 of the 773 rebuilt entries [X].
+  - the corrections are 0, 1 or 2, never 3: 12, 331 and 279 of the 622 rebuilt entries [X].
 
 **`struct uscale_scaler`, `prescale(e, p, lp)`**: takes the entry from `pow10_entry` and sets the shift s = −(e + lp + 3).
 - Twin: `Uscale.Scaler`, `Uscale.prescale`. Theorem: `uscale_correct_of_shiftOk`, with `pow10_entry_eq` for the entry.
 - Easy to get wrong:
   - the minus sign: pm = hi · 2^64 − lo, with hi rounded up. D-18 replaced M2's hi · 2^64 + lo;
-  - the index, p − USCALE_POW10_MIN = p + 400.
+  - the index, p − USCALE_POW10_MIN = p + 308.
 - [X]: for p = 17, 1, 16, 241 and −1, hi · 2^64 − lo = ⌈10^p / 2^pe⌉. For 17, 1 and 16, 10^p / 2^pe is an integer, so lo = 0.
 - What s means. Let P = x · pm, the exact 192-bit product, and N = s + 129. Then z = x · 2^e · 10^p ≈ P / 2^(N+1). [X] confirms this on every traced call: bit N of P is z's ½ bit, and bit N − 1 is its ¼ bit. hi, the top word of x · c.hi · 2^64, is P's top word or one more (the borrow below), so hi >> s keeps P's bits from N − 1 up.
 
 **`uscale(x, c)`**: ⟨x · 2^e · 10^p⟩, the unrounded value 4 · ⌊z⌋ + 2 · (½ bit) + sticky.
-- Twin: `Uscale.uscale`. Theorem: `uscale_correct_of_shiftOk`, for 2^62 ≤ x < 2^64, 2^9 | x, |p| ≤ 400 and 1 ≤ s ≤ 63. FastRange.lean checks, for every e, that Short's p and s are in range (`short_shiftOk_normal`, `_skewed`, `_subnormal`).
+- Twin: `Uscale.uscale`. Theorem: `uscale_correct_of_shiftOk`, for 2^62 ≤ x < 2^64, 2^9 | x, −308 ≤ p ≤ 341 (the table's range) and 1 ≤ s ≤ 63. FastRange.lean checks, for every e, that Short's p and s are in range (`short_shiftOk_normal`, `_skewed`, `_subnormal`).
 - **The fast path.** If the low s bits of hi are not all zero, it returns hi >> s | 1. Those bits lie below the ½ bit. The x · lo it skips can lower hi by at most 1, which leaves hi >> s unchanged, and the bits below stay nonzero (Fast.lean's header, `word_core`).
 - **The fix-up.** Otherwise it takes mid2, the high word of x · lo, borrows 1 from hi when mid < mid2, and sets sticky = (mid − mid2 > 1).
 - Easy to get wrong:

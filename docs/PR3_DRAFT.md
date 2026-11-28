@@ -76,7 +76,7 @@ On the pinned baseline `cb9d78f2`, with GCC 14.2.1 and CPython's release flags (
 
 - PR 3 takes 685 lines (559 code lines) and 10,744 bytes of object code out of `dtoa.o`.
 - `_Py_dg_strtod`'s machine code grows by 564 bytes although its source is unchanged. Once `_Py_dg_dtoa` stopped calling them, GCC inlines `quorem` and `diff` into it; neither is a separate symbol in the PR 3 object.
-- Overall, the two files together are 2,545 bytes larger than the baseline's `dtoa.o`. The powers of ten table is 1,248 bytes of `uscale.o`: every 16th entry, 5^r, and a 2-bit correction per entry, from which the code rebuilds the other entries. All 801 entries in full would be 12,816 bytes; with them, the two files were 13,948 bytes larger.
+- Overall, the two files together are 2,545 bytes larger than the baseline's `dtoa.o`. The powers of ten table is 1,048 bytes of `uscale.o`: every 16th entry, 5^r, and a 2-bit correction per entry, from which the code rebuilds the other entries. All 801 entries in full would be 12,816 bytes; with them, the two files were 13,948 bytes larger.
 
 ## Checks run
 

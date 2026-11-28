@@ -30,7 +30,7 @@ The replacement produces only the digit string, decpt and sign ([SPEC.md](SPEC.m
 4. **Mode 3** rounds at the place k = −ndigits after the clamp (SPEC_03). It needs no j ([D-23](DECISIONS.md#d-23--2026-11-28--mode-3-without-the-decimal-exponent)). With s the shift of one uscale call at p = ndigits:
    - p < −309, or s > 63: x rounds to 0, and the result is empty;
    - 1 ≤ s ≤ 63: one uscale call gives x rounded at 10^k, and a result of 0 is empty;
-   - otherwise (s ≤ 0, or p > 400): Exact at k.
+   - otherwise (s ≤ 0, or p > 341, the table's top): Exact at k.
 5. **Finish.** Strip trailing zeros, set decpt and sign, and allocate the result (see [Result buffer](#result-buffer)).
 
 j is computed exactly by `decimal_exponent`: one big-integer comparison with a power of ten (`pow10_le`), covered by `decimal_exponent_eq`. Being off by one in j would change n. The comparison is slow, about 2,100 bits, but only mode 2 with n ≥ 19 needs it.
@@ -71,18 +71,18 @@ j is computed exactly by `decimal_exponent`: one big-integer comparison with a p
 
 ## Powers of ten table
 
-1. The 128-bit table of rounded-up powers of ten is defined once, in Lean. It has 801 entries.
+1. The 128-bit table of rounded-up powers of ten is defined once, in Lean. The C reads 650 of its entries.
 2. A Lean executable in `tools/` writes `c/uscale_pow10.h`, packed ([D-27](DECISIONS.md#d-27--2026-11-28--a-packed-table-of-powers-of-ten)). The header carries a "generated, do not edit" banner that names the Lean commit.
 3. CI regenerates the header and fails on any difference.
 
 So the C arrays equal the Lean ones by construction. A kernel check proves that rebuilding an entry from them, word by word as the C does, gives the proven entry (`pow10_entry_eq`).
 
-**Done in M2, settled in M3 ([D-18](DECISIONS.md#d-18--2026-11-27--the-tables-c-form-and-pe-from-a-formula)), packed in [D-27](DECISIONS.md#d-27--2026-11-28--a-packed-table-of-powers-of-ten).**
+**Done in M2, settled in M3 ([D-18](DECISIONS.md#d-18--2026-11-27--the-tables-c-form-and-pe-from-a-formula)), packed in [D-27](DECISIONS.md#d-27--2026-11-28--a-packed-table-of-powers-of-ten), trimmed in [D-31](DECISIONS.md#d-31--2026-11-28--the-table-covers-308-341).**
 - **How to regenerate.** Run `tools/export_pow10.sh`. It runs `tools/ExportPow10.lean` through Lake and stamps the commit in the banner, marked `-dirty` when `lean/` has uncommitted changes.
-- **Range**: p ∈ [−400, 400], 801 entries. That is the range the proofs cover. Cox's Go table needs [−343, 341]. Trimming to that range would save about 1.4 KB of the full table, and much less of the packed one.
+- **Range** (D-31): p ∈ [−308, 341], 650 entries, the p the C asks for. Short uses [−292, 324], FixedWidth [−307, 341], and mode 3's fast path is limited to [−308, 341] by `shiftOk`. Above 341 the shift s is at most −2 for every exponent, and at −309 it is at least 64, so no uscale call needs those entries. `uscale_correct` itself covers |p| ≤ 400. Cox's Go table needs [−343, 341].
 - **What the C uses**: {hi, lo} with pm = hi · 2^64 − lo and hi = ⌈pm / 2^64⌉, Cox's form for the optimized uscale. Lean twins `pmHi` and `pmLo` (lean/Uscale/FastTable.lean).
-- **What the header stores** (D-27), 1,248 bytes against 12,816 for all 801 entries:
-  - `uscale_pow10_base[q]`, the 128-bit pm at p = −400 + 16q, 51 entries;
+- **What the header stores** (D-27), 1,048 bytes against 10,400 for all 650 entries in full:
+  - `uscale_pow10_base[q]`, the 128-bit pm at p = −308 + 16q, 41 entries;
   - `uscale_pow5[r]` = 5^r for r ≤ 27;
   - `uscale_pow10_fix`, a 2-bit correction per entry, 32 to a word.
 - **How the C rebuilds an entry** (`pow10_entry`, Lean twin `Uscale.pow10_entry` in PackedTable.lean):

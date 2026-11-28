@@ -12,6 +12,11 @@ Update this at the end of every session ([CLAUDE.md](../CLAUDE.md#how-a-session-
   - The new `tests/big_test.c` checks the division against the old method, including the add-back step.
   - A warning found only by CPython's `-O3` build was fixed, and `pr1.sh` now also compiles at `-O3 -DNDEBUG`.
   - D-30 lists the whole verification, which passed: diffcheck with the hard cases, `diff_big` at 10^8, cross and sanitizer checks, and the CPython suites with PR 1, 2 and 3.
+- **[D-31](DECISIONS.md#d-31--2026-11-28--the-table-covers-308-341):** the table covers p ∈ [−308, 341], the range the C reads: 650 entries, 1,048 bytes instead of 1,248.
+  - `shiftOk` and the packed table's kernel check now cover that range. No statement in Spec.lean changes.
+  - `uscale.o` is 11,761 bytes, so PR 3 is 1,897 bytes over today's `dtoa.o`.
+  - The P cases drew one random e per entry, so every later `--gen` case moved too, and `tests/gen_reference.sha256` was regenerated. The C agrees with Lean on all three runs.
+  - The same verification as D-30 passed.
   - **Measuring:** two builds of identical code differ by up to 10% on this machine. M6 judges rows by instruction count (`core_bench --row` under cachegrind) and by the median over four code layouts (`bench/core_layouts.sh`).
 
 **The table is packed** (28 Nov 2026, [D-27](DECISIONS.md#d-27--2026-11-28--a-packed-table-of-powers-of-ten)). The owner asked whether the code could be smaller. The 12,816-byte table of 801 entries is now 1,248 bytes:
@@ -242,7 +247,6 @@ The one remaining warning is Lake's advice to add `module` to files that import 
 
 1. **Claude.**
    - M6 (ROADMAP.md):
-     - the table trimmed to [−308, 341] (its Lean side is done and checked);
      - `digit_string` two digits per step (its Lean twin is done);
      - the router's copy in mode 0;
      - timeboxed tries at `pow10_entry` and `trim_zeros`;
@@ -275,3 +279,4 @@ Nothing. Under rule 5, when a proof stalls for about an hour, write the obstacle
 - 2026-11-28: PR 1 and PR 2 packaged (D-24), PR 3 drafted (D-25), no mode 0 fallback (D-26); the 10⁹ run, seven other targets, sanitizers and a free-threaded build, all clean; a review guide for the owner.
 - 2026-11-28: the table packed into 1,248 bytes (D-27), proven by a kernel check of all 801 entries; Windows and macOS CI added; a silent failure in cpython_uscale.sh fixed.
 - 2026-11-28: M6 started on `efficiency` (D-28) with core_bench; the exact path `cold` tried and dropped (D-29); the exact path's division a limb at a time (D-30), faster than dtoa.c on every row and 456 bytes smaller.
+- 2026-11-28: the table trimmed to [−308, 341] (D-31), 650 entries proven by the kernel; PR 3 is now 1,897 bytes over dtoa.o.
