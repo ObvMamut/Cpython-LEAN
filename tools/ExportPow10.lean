@@ -7,19 +7,21 @@ The table is packed (D-27, lean/Uscale/PackedTable.lean): every 16th entry of
 pm = `Uscale.pmNat p` = ⌈10^p / 2^pe p⌉ in full (`Uscale.pmBase`), 5^r for r ≤ 27
 (`Uscale.pow5Word`), and a 2-bit correction per entry, 32 to a word (`Uscale.fixWord`).
 `pow10_entry` in c/uscale.c rebuilds Cox's form {pmHi p, pmLo p} from them, for every
-p ∈ [−400, 400] (`Uscale.pow10_entry_eq`). The export checks the same facts again, with the
-Lean twin of `pow10_entry`, and fails rather than write a wrong table.
+p ∈ [−308, 341] (`Uscale.pow10_entry_eq`), the p that pass `Uscale.shiftOk`. The export checks
+the same facts again, with the Lean twin of `pow10_entry`, and fails rather than write a wrong
+table.
 -/
 import Uscale.PackedTable
 
 open Uscale
 
-def pow10Min : ℤ := -400
-def pow10Max : ℤ := 400
-/-- Bases at p = −400 + 16q for q ≤ 50, 5^r for r ≤ 27, and corrections 0 … 831. -/
-def nBase : ℕ := 51
+def pow10Min : ℤ := -308
+def pow10Max : ℤ := 341
+/-- Bases at p = −308 + 16q for q ≤ 40, 5^r for r ≤ 27, and corrections 0 … 671 (the last
+22 past the table, 0). -/
+def nBase : ℕ := 41
 def nPow5 : ℕ := 28
-def nFix : ℕ := 26
+def nFix : ℕ := 21
 
 /-- n as 0x followed by exactly 16 hex digits. -/
 def hex64 (n : ℕ) : String :=
@@ -51,11 +53,13 @@ def banner (commit : String) : String :=
   " *             (lean/Uscale/Table.lean)\n" ++
   " * Covered by: Uscale.pmNat_eq, pmNat p = pm p = ceil(10^p / 2^pe(p));\n" ++
   " *             Uscale.pow10_entry_eq, pow10_entry rebuilds\n" ++
-  " *             {Uscale.pmHi p, Uscale.pmLo p} for |p| <= 400, a kernel check\n" ++
-  " *             of every entry (lean/Uscale/PackedTable.lean);\n" ++
+  " *             {Uscale.pmHi p, Uscale.pmLo p} for -308 <= p <= 341, a kernel\n" ++
+  " *             check of every entry (lean/Uscale/PackedTable.lean);\n" ++
   " *             Uscale.uscale_correct (lean/Uscale/Fast.lean), which proves\n" ++
   " *             the fast uscale exact with these entries on the inputs Short\n" ++
-  " *             and FixedWidth use.\n" ++
+  " *             and FixedWidth use. Every p that Short, FixedWidth and mode\n" ++
+  " *             3 pass to uscale meets Uscale.shiftOk\n" ++
+  " *             (lean/Uscale/FastRange.lean), which keeps it in this range.\n" ++
   " *\n" ++
   " * pe(p) is not in this table. The C computes lp = floor(log2(10^p)) as\n" ++
   " * (p * 108853) >> 15 and uses pe(p) = lp - 127, so prescale's shift is\n" ++

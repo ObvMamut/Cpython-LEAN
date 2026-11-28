@@ -26,8 +26,9 @@ lp = pe p + 127 (= ⌊log₂ 10^p⌋) and 1 ≤ s = −(e + lp + 3) ≤ 63,
   uscale x (prescale e p lp) = uscaleQ x e p = ⟨x · 2^e · 10^p⟩,
 the exact unrounded value, as an integer. Those are all the inputs Short and FixedWidth give
 it: `fast_input_mant`, `fast_input_sub_half`, `fast_input_add_half` and `fast_input_skewed`
-below cover x = m, max and min; FastRange.lean checks |p| ≤ 400 and the s range for every e
-and n they use, and restates the theorem with lp = log2_pow10 p (`uscale_correct_of_shiftOk`).
+below cover x = m, max and min; FastRange.lean checks p ∈ [−308, 341] (the C table's range,
+inside |p| ≤ 400) and the s range for every e and n they use, and restates the theorem with
+lp = log2_pow10 p (`uscale_correct_of_shiftOk`).
 For |p| ≤ 27 any x < 2^64 and 0 ≤ s ≤ 63 will do (`uscale_correct_small`).
 
 How. Write P = x · pm, the exact 192-bit product, and N = s + 129 = −e − pe − 1, so the
