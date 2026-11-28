@@ -1,0 +1,403 @@
+# The C core and the patched CPython where no local machine reaches: MSVC on
+# Windows (x64 with _umul128, ARM64 with __umulh, x86 with the portable
+# multiply) and Apple clang on macOS arm64 (docs/TESTING.md, "Other
+# platforms").
+#
+# core     tests/lean_twin_check.c and tests/mul_test.c, built with the
+#          platform's compiler, with the multiply it selects and with
+#          -DUSCALE_PORTABLE_MUL. Each "lean_twin_check --gen" run must hash
+#          to its line in tests/gen_reference.sha256, the x86_64 answers, and
+#          mul_test must find no mismatch and name the expected multiply.
+# cpython  the pinned CPython (CPYTHON_COMMIT in harness/Makefile), built
+#          twice: as it is, and with the four files of c/ in Python/ and both
+#          router patches applied (modes 0, 2 and 3 routed). The patched
+#          build runs the float test subset of tools/cpython_uscale.sh, and
+#          tests/py_format_diff.py and tests/py_strtod_diff.py must write the
+#          same bytes on both builds.
+#
+# Every step's logic is bash on environment variables, so the non-Windows
+# paths can be run as they are on Linux.
+name: platforms
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: core (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-latest
+            vcvars: amd64
+            mul: _umul128
+          - name: windows-x86
+            os: windows-latest
+            vcvars: amd64_x86
+            mul: portable
+          - name: windows-arm64
+            os: windows-11-arm
+            vcvars: arm64
+            mul: __umulh
+          - name: macos-arm64
+            os: macos-latest
+            mul: unsigned __int128
+    defaults:
+      run:
+        shell: bash
+    env:
+      MUL: ${{ matrix.mul }}
+    steps:
+      # Before any checkout: Windows runners set core.autocrlf=true, and CRLF
+      # copies of the sources and the reference would not match.
+      - name: No line ending conversion
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build with MSVC
+        if: runner.os == 'Windows'
+        shell: cmd
+        env:
+          VCVARS: ${{ matrix.vcvars }}
+        # /std:c11 as asked of the core; CPython itself builds it with its own
+        # flags in the cpython job. /W3 is CPython's level. Warnings are shown,
+        # not fatal: c/ is not changed here.
+        run: |
+          "%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath > "%RUNNER_TEMP%\vsdir.txt" || exit /b 1
+          set /p VSDIR=<"%RUNNER_TEMP%\vsdir.txt"
+          echo Visual Studio: %VSDIR%
+          call "%VSDIR%\VC\Auxiliary\Build\vcvarsall.bat" %VCVARS%
+          where cl || exit /b 1
+          cl 2>&1 | findstr /c:"Version"
+          set FLAGS=/nologo /std:c11 /O2 /W3 /D_CRT_SECURE_NO_WARNINGS /Ic /Iharness
+          md build\platforms\ltc build\platforms\ltc_portable build\platforms\mul_test build\platforms\mul_test_portable || exit /b 1
+          cl %FLAGS% /Fobuild\platforms\ltc\ /Febuild\platforms\ltc.exe tests\lean_twin_check.c harness\inputs.c || exit /b 1
+          cl %FLAGS% /DUSCALE_PORTABLE_MUL /Fobuild\platforms\ltc_portable\ /Febuild\platforms\ltc_portable.exe tests\lean_twin_check.c harness\inputs.c || exit /b 1
+          cl %FLAGS% /Fobuild\platforms\mul_test\ /Febuild\platforms\mul_test.exe tests\mul_test.c harness\inputs.c || exit /b 1
+          cl %FLAGS% /DUSCALE_PORTABLE_MUL /Fobuild\platforms\mul_test_portable\ /Febuild\platforms\mul_test_portable.exe tests\mul_test.c harness\inputs.c || exit /b 1
+
+      - name: Build with Apple clang
+        if: runner.os != 'Windows'
+        # The flags of tools/cross_check.sh.
+        run: |
+          cc --version
+          flags="-std=c11 -Wall -Wextra -pedantic -Werror -O2 -g -Ic -Iharness"
+          mkdir -p build/platforms
+          for v in "" _portable; do
+              def=
+              if [ -n "$v" ]; then
+                  def=-DUSCALE_PORTABLE_MUL
+              fi
+              cc $flags $def -o "build/platforms/ltc$v" \
+                  tests/lean_twin_check.c harness/inputs.c -lm
+              cc $flags $def -o "build/platforms/mul_test$v" \
+                  tests/mul_test.c harness/inputs.c -lm
+          done
+
+      - name: lean_twin_check --gen against the x86_64 reference
+        # Windows writes CRLF to a pipe; the reference is LF. A differing
+        # output is kept in build/platforms and uploaded below.
+        run: |
+          exe=
+          if [ "$RUNNER_OS" = Windows ]; then
+              exe=.exe
+          fi
+          sha256() {
+              if command -v sha256sum >/dev/null 2>&1; then
+                  sha256sum "$1"
+              else
+                  shasum -a 256 "$1"
+              fi | cut -c 1-64
+          }
+          ref=tests/gen_reference.sha256
+          nref=$(grep -c -v -e '^#' -e '^$' "$ref")
+          status=0
+          runs=0
+          for v in "" _portable; do
+              while read -r want lines args; do
+                  tag=$(printf '%s' "$args" | tr -s ' -' '_')
+                  out=build/platforms/ltc$v$tag.txt
+                  # shellcheck disable=SC2086
+                  if ! "build/platforms/ltc$v$exe" --gen $args </dev/null |
+                       tr -d '\r' > "$out"; then
+                      echo "::error::lean_twin_check$v --gen $args failed"
+                      status=1
+                      continue
+                  fi
+                  runs=$((runs + 1))
+                  got=$(sha256 "$out")
+                  n=$(wc -l < "$out" | tr -d ' ')
+                  if [ "$got" = "$want" ] && [ "$n" = "$lines" ]; then
+                      res=identical
+                      rm "$out"
+                  else
+                      res="DIFFERENT, sha256 $got, kinds:"
+                      res="$res $(cut -c 1 "$out" | sort | uniq -c | tr -s ' \n' '  ')"
+                      echo "::error::lean_twin_check$v --gen $args differs from x86_64's"
+                      status=1
+                  fi
+                  path=${v#_}
+                  printf '%-9s %-30s %8s lines  %s\n' "${path:-default}" "$args" "$n" "$res"
+              done <<EOF
+          $(grep -v -e '^#' -e '^$' "$ref" | tr -d '\r')
+          EOF
+          done
+          if [ "$nref" -lt 1 ] || [ "$runs" -ne $((2 * nref)) ]; then
+              echo "::error::$runs runs for $nref reference lines"
+              status=1
+          fi
+          exit $status
+
+      - name: mul_test, both paths
+        run: |
+          exe=
+          if [ "$RUNNER_OS" = Windows ]; then
+              exe=.exe
+          fi
+          for v in "" _portable; do
+              "build/platforms/mul_test$v$exe" | tr -d '\r' |
+                  tee "build/platforms/mul_test$v.log"
+          done
+          # The multiply each build compiled, by name: the default must be
+          # the one this platform is here for.
+          grep -F "uscale_mul64 = $MUL;" build/platforms/mul_test.log >/dev/null || {
+              echo "::error::the default build does not use $MUL"
+              exit 1
+          }
+          grep -F "uscale_mul64 = portable (forced" \
+              build/platforms/mul_test_portable.log >/dev/null || {
+              echo "::error::the -DUSCALE_PORTABLE_MUL build is not portable"
+              exit 1
+          }
+
+      - name: Keep the differing --gen output
+        if: failure()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: gen-${{ matrix.name }}
+          path: build/platforms/*.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
+  cpython:
+    name: cpython (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-latest
+            platform: x64
+            python: PCbuild/amd64/python.exe
+          - name: windows-x86
+            os: windows-latest
+            platform: Win32
+            python: PCbuild/win32/python.exe
+          - name: windows-arm64
+            os: windows-11-arm
+            platform: arm64
+            python: PCbuild/arm64/python.exe
+          - name: macos-arm64
+            os: macos-latest
+            python: python.exe
+    defaults:
+      run:
+        shell: bash
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      PYEXE: ${{ matrix.python }}
+    steps:
+      - name: No line ending conversion
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch CPython at the pinned commit
+        # One shallow fetch; the patched copy is a local clone of it.
+        run: |
+          commit=$(sed -n 's/^CPYTHON_COMMIT[[:space:]]*:=[[:space:]]*//p' harness/Makefile)
+          url=$(sed -n 's/^CPYTHON_URL[[:space:]]*:=[[:space:]]*//p' harness/Makefile)
+          if [ -z "$commit" ] || [ -z "$url" ]; then
+              echo "::error::no CPYTHON_COMMIT or CPYTHON_URL in harness/Makefile"
+              exit 1
+          fi
+          git init -q build/cpython-base
+          git -C build/cpython-base fetch -q --depth 1 "$url" "$commit"
+          git -C build/cpython-base -c advice.detachedHead=false checkout -q FETCH_HEAD
+          git clone -q --no-checkout build/cpython-base build/cpython-patched
+          git -C build/cpython-patched -c advice.detachedHead=false checkout -q "$commit"
+          for t in base patched; do
+              test "$(git -C "build/cpython-$t" rev-parse HEAD)" = "$commit"
+          done
+          echo "CPython $commit in build/cpython-base and build/cpython-patched"
+
+      - name: The patched copy, as tools/cpython_uscale.sh makes it (USCALE_MODES=023)
+        # git apply turns the patches' LF hunks into the CRLF endings that
+        # CPython's .gitattributes gives the PCbuild files.
+        run: |
+          for f in uscale.c uscale.h uscale_mul.h uscale_pow10.h; do
+              cp "c/$f" build/cpython-patched/Python/
+          done
+          (cd build/cpython-patched &&
+           git apply ../../tools/dtoa_router.patch &&
+           git apply ../../tools/dtoa_router_modes23.patch)
+          git -C build/cpython-patched status --short
+          git -C build/cpython-patched diff --stat
+          grep -q uscale_dtoa_short build/cpython-patched/Python/dtoa.c
+          if grep -q uscale build/cpython-base/Python/dtoa.c; then
+              echo "::error::the baseline mentions uscale"
+              exit 1
+          fi
+
+      - name: Build the baseline and the patched copy
+        # Windows: Release, with the small externals only. pcbuild.proj
+        # builds _decimal, which needs mpdecimal, and _ctypes and
+        # _ctypes_test, which need libffi, even under -E (read from PCbuild
+        # at the pinned commit, not tried). Nothing in the test subset needs
+        # OpenSSL or Tcl/Tk, so those are left out. macOS: a plain
+        # ./configure, as harness/Makefile builds the Linux baseline.
+        # Linking proves uscale.c is in the patched build: its dtoa.c calls
+        # _Py_uscale_dtoa_short and _Py_uscale_dtoa_fixed.
+        run: |
+          for t in base patched; do
+              start=$(date +%s)
+              echo "::group::build/cpython-$t"
+              if [ "$RUNNER_OS" = Windows ]; then
+                  (cd "build/cpython-$t" &&
+                   .\\PCbuild\\build.bat -e --no-ssl --no-tkinter -c Release -p "$PLATFORM") 2>&1 |
+                      tee "build/$t-build.log"
+              else
+                  jobs=$(sysctl -n hw.ncpu 2>/dev/null || nproc)
+                  (cd "build/cpython-$t" && ./configure -q && make -j"$jobs") 2>&1 |
+                      tee "build/$t-build.log"
+              fi
+              echo "::endgroup::"
+              echo "build/cpython-$t: built in $(( $(date +%s) - start )) s"
+              # The script on stdin: no quoting through a Windows command line.
+              "build/cpython-$t/$PYEXE" - <<'PY'
+          import sys, platform
+          print(sys.version, platform.machine())
+          print("float_repr_style:", sys.float_repr_style, "| repr:", 0.1, 1e23,
+                2.0**-1074, -0.0, 1125899906842624.25)
+          assert sys.float_repr_style == "short", "dtoa.c is not used"
+          PY
+          done
+
+      - name: The float test subset, on the patched build
+        # The SUBSET of tools/cpython_uscale.sh, read from it.
+        run: |
+          subset=$(sed -n '/^SUBSET="/,/"$/p' tools/cpython_uscale.sh |
+                   sed 's/^SUBSET=//' | tr -d '"' | tr -s ' \n' '  ')
+          case " $subset " in
+          *" test_float "*) ;;
+          *) echo "::error::no SUBSET in tools/cpython_uscale.sh"; exit 1 ;;
+          esac
+          echo "subset: $subset"
+          cd build/cpython-patched
+          # shellcheck disable=SC2086
+          "./$PYEXE" -m test -j0 $subset
+
+      - name: Python-level output, the baseline against the patched build
+        # tools/pr1.sh's comparison, and PR 3's for strtod: the same seed on
+        # both builds, and the same bytes, CRLF aside. The outputs are large
+        # (about 800 MB for py_format_diff at 50000), so they are hashed as
+        # they stream, and written out only if they differ.
+        run: |
+          sha256() {
+              if command -v sha256sum >/dev/null 2>&1; then
+                  sha256sum
+              else
+                  shasum -a 256
+              fi | cut -c 1-64
+          }
+          d=build/py
+          mkdir -p "$d"
+          status=0
+          for run in "py_format_diff --count 50000 --seed 20261128" \
+                     "py_strtod_diff --count 100000 --seed 20261128"; do
+              # shellcheck disable=SC2086
+              set -- $run
+              name=$1
+              shift
+              for t in base patched; do
+                  h=$("build/cpython-$t/$PYEXE" -I "tests/$name.py" "$@" </dev/null |
+                      tr -d '\r' |
+                      awk '{ print } END { print NR > "/dev/stderr" }' 2>"$d/$name.$t.lines" |
+                      sha256)
+                  echo "$h $(cat "$d/$name.$t.lines")" > "$d/$name.$t.sum"
+                  echo "$t: $name $*: sha256 and lines $(cat "$d/$name.$t.sum")"
+              done
+              if [ "$(cut -d ' ' -f 2 "$d/$name.base.sum")" -lt 1000 ]; then
+                  echo "::error::$name wrote almost nothing"
+                  status=1
+              elif cmp -s "$d/$name.base.sum" "$d/$name.patched.sum"; then
+                  echo "$name: identical"
+              else
+                  echo "::error::$name $*: the patched build differs from the baseline"
+                  status=1
+                  for t in base patched; do
+                      "build/cpython-$t/$PYEXE" -I "tests/$name.py" "$@" </dev/null |
+                          tr -d '\r' > "$d/$name.$t.txt"
+                  done
+                  cmp "$d/$name.base.txt" "$d/$name.patched.txt" || true
+                  echo "differing lines: $(paste "$d/$name.base.txt" "$d/$name.patched.txt" |
+                      awk -F '\t' '$1 != $2 { n++ } END { print n + 0 }')"
+                  # cmp exits 1 on a difference, which pipefail would pass on.
+                  line=$({ cmp "$d/$name.base.txt" "$d/$name.patched.txt" || true; } |
+                         sed -n 's/.* line \([0-9]*\).*/\1/p')
+                  for t in base patched; do
+                      echo "$t, line $line:"
+                      sed -n "${line}p" "$d/$name.$t.txt" | cut -c 1-2000
+                  done
+                  rm -f "$d/$name.base.txt" "$d/$name.patched.txt"
+              fi
+          done
+          exit $status
+
+      - name: No warnings in the uscale files, no new ones in dtoa.c
+        # As tools/cpython_uscale.sh does, from CPython's own flags. dtoa.c's
+        # warnings are compared without paths and line numbers.
+        run: |
+          status=0
+          if grep -E 'uscale[a-z0-9_]*\.[ch][(:].*warning' build/patched-build.log; then
+              echo "::error::warnings in the uscale files"
+              status=1
+          fi
+          dtoa_warnings() {
+              { grep -E 'dtoa\.c[(:][0-9].*warning' "$1" || true; } | tr -d '\r' |
+                  sed -E 's/^.*dtoa\.c[(:][0-9,:)]*//; s/ \[[^]]*\]$//' | sort -u
+          }
+          dtoa_warnings build/base-build.log > build/base-dtoa-warnings.txt
+          dtoa_warnings build/patched-build.log > build/patched-dtoa-warnings.txt
+          echo "dtoa.c warnings: $(wc -l < build/base-dtoa-warnings.txt | tr -d ' ') in" \
+               "the baseline, $(wc -l < build/patched-dtoa-warnings.txt | tr -d ' ') patched"
+          if comm -13 build/base-dtoa-warnings.txt build/patched-dtoa-warnings.txt | grep .; then
+              echo "::error::new warnings in the patched dtoa.c"
+              status=1
+          fi
+          exit $status
+
+      - name: Keep the build logs
+        if: failure()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: cpython-${{ matrix.name }}
+          path: |
+            build/*-build.log
+            build/*-dtoa-warnings.txt
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,0 +1,28 @@
+# tests/gen_reference.sha256: the C core's answers on x86_64, as SHA-256
+# hashes, for .github/workflows/platforms.yml (docs/TESTING.md, "Other
+# platforms").
+#
+# Each line is the hash of the output of "lean_twin_check --gen ARGS", with
+# LF line endings, then its number of lines, then ARGS. The three runs are
+# those of tools/cross_check.sh, with the defaults of the first written out.
+# Every other build must reproduce them byte for byte, with the multiply its
+# toolchain selects and with -DUSCALE_PORTABLE_MUL.
+#
+# Made on Linux x86_64 with gcc (unsigned __int128), from the repository
+# root:
+#
+#   gcc -std=c11 -O2 -Ic -Iharness -o build/ltc tests/lean_twin_check.c \
+#       harness/inputs.c -lm
+#   for a in "100000 20261127" "400000 7" "4000000 11"; do
+#       set -- $a
+#       h=$(build/ltc --gen --count $1 --seed $2 | sha256sum | cut -c 1-64)
+#       n=$(build/ltc --gen --count $1 --seed $2 | wc -l)
+#       echo "$h $n --count $1 --seed $2"
+#   done
+#
+# The core's answers do not change when its code does, so these lines do
+# not either. Regenerate them only when lean_twin_check.c changes the cases
+# it writes, and never to make a run pass.
+8d9916d38a7f8cb87c92b0866707c2c6949af548956f59592f4ff8797c0a0627 128886 --count 100000 --seed 20261127
+6016bec8c0366a75ad6c26d53b3d87051e49ed2ed75ecc768a1d3ac81ef8534c 470886 --count 400000 --seed 7
+35beca577a1bb9cebe7aee9378e5412d6db9395f703ace99947f2ad4033cb642 4574886 --count 4000000 --seed 11
