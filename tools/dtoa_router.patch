@@ -11,10 +11,9 @@ git apply, which also handles the CRLF endings of the PCbuild files.
   _Py_dg_freedtoa keeps working (docs/SPEC.md, SPEC_05). nrv_alloc also
   sets *rve. Modes outside 0..9, which dtoa.c reads as mode 0 further down,
   still take Gay's path.
-- The fallback, Gay's code when uscale_dtoa_short returns a negative value,
-  dates from the stub core. The finished core never returns one for the
-  positive finite nonzero x it is given here (c/uscale.h), so the fallback
-  is dead code; it stays until removing it is decided (D-17).
+- No fallback: uscale_dtoa_short handles every positive finite nonzero x
+  and has no failure return (c/uscale.h), so mode 0 never reaches Gay's
+  code (D-26). Gay's code stays for the other modes.
 - Makefile.pre.in: the object in PYTHON_OBJS, and the header dependencies.
   uscale.c reads the double with memcpy, not through a union, so it needs no
   $(CFLAGS_ALIASING) rule like dtoa.o's.
@@ -124,7 +123,7 @@ index 99b2631..73e97d5 100644
        <Filter>Python</Filter>
      </ClCompile>
 diff --git a/Python/dtoa.c b/Python/dtoa.c
-index f412278..c52cb93 100644
+index f412278..c35cfad 100644
 --- a/Python/dtoa.c
 +++ b/Python/dtoa.c
 @@ -133,6 +133,7 @@
@@ -135,18 +134,16 @@ index f412278..c52cb93 100644
  
  #define MALLOC PyMem_Malloc
  #define FREE PyMem_Free
-@@ -2271,6 +2272,16 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
+@@ -2271,6 +2272,14 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
          return nrv_alloc("0", rve, 1);
      }
  
-+    /* Mode 0: the shortest round-trip digits come from Python/uscale.c.
-+       A negative return means it did not handle x; the code below does. */
++    /* Mode 0: the shortest round-trip digits, from Python/uscale.c, which
++       handles every finite nonzero x (uscale.h). */
 +    if (mode == 0) {
 +        char digits[USCALE_SHORT_BUFSIZE];
 +        int n = uscale_dtoa_short(dval(&u), digits, decpt);
-+        if (n >= 0) {
-+            return nrv_alloc(digits, rve, n);
-+        }
++        return nrv_alloc(digits, rve, n);
 +    }
 +
      /* compute k = floor(log10(d)).  The computation may leave k

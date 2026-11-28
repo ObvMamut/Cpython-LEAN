@@ -15,15 +15,15 @@ tools/cpython_uscale.sh applies both when USCALE_MODES=023.
   so _Py_dg_freedtoa keeps working (docs/SPEC.md, SPEC_05) and *rve is set.
   An empty result is mode 3's no_digits case: "" with *decpt = -ndigits after
   the clamp, as dtoa.c returns it.
-- The fallback to Gay's code on a negative return is there for symmetry with
-  mode 0. The core returns a negative value only for a buffer below
+- The fallback to Gay's code on a negative return stays until PR 3 removes
+  Gay's code (D-26). The core returns a negative value only for a buffer below
   USCALE_FIXED_BUFSIZE or a big integer above 2560 bits, which
   Uscale.exact_calls_fit and Uscale.mode3_fast_exact_fits rule out.
 - Modes 1, 4 and 5 to 9, which CPython never uses, still take Gay's path.
   No build file changes: tools/dtoa_router.patch adds uscale.c already.
 
 diff --git a/Python/dtoa.c b/Python/dtoa.c
-index c52cb93..8547bf1 100644
+index c35cfad..f0e0ea1 100644
 --- a/Python/dtoa.c
 +++ b/Python/dtoa.c
 @@ -133,7 +133,7 @@
@@ -35,8 +35,8 @@ index c52cb93..8547bf1 100644
  
  #define MALLOC PyMem_Malloc
  #define FREE PyMem_Free
-@@ -2282,6 +2282,20 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
-         }
+@@ -2280,6 +2280,20 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
+         return nrv_alloc(digits, rve, n);
      }
  
 +    /* Modes 2 and 3: correctly rounded digits, ties to even, from

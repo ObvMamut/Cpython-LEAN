@@ -9,8 +9,9 @@ the code mode 0 runs:
   other helpers that only modes 2 and 3 call, renumbered, with the comments
   that mention those modes reworded;
 - uscale.h is c/uscale.h less uscale_dtoa_fixed and its buffer size;
-- uscale_mul.h and uscale_pow10.h are copied unchanged (the table is
-  generated from Lean and never edited, CLAUDE.md).
+- uscale_mul.h is copied with its first lines naming the repository;
+- uscale_pow10.h is copied unchanged (the table is generated from Lean and
+  never edited, CLAUDE.md).
 
 The code itself is not edited: every function the output keeps is
 byte-for-byte the one in c/uscale.c, which the differential tests and the
@@ -110,6 +111,16 @@ C_EDITS = [
     (
         """ *   trailing zeros; Uscale.trim_zeros_twice for fixed_path. */""",
         """ *   trailing zeros. */""",
+    ),
+]
+
+MUL_EDITS = [
+    (
+        """/* c/uscale_mul.h: the 64 x 64 -> 128-bit multiply behind one interface
+ * (docs/ARCHITECTURE.md, "The 64 x 128 multiply").""",
+        f"""/* Python/uscale_mul.h: the 64 x 64 -> 128-bit multiply behind one
+ * interface. File names below are relative to
+ * {REPO}.""",
     ),
 ]
 
@@ -255,8 +266,12 @@ def main():
     check_clean("uscale.h", hdr)
     (out / "uscale.h").write_text(hdr)
 
-    for f in ["uscale_mul.h", "uscale_pow10.h"]:
-        shutil.copyfile(C / f, out / f)
+    mul = (C / "uscale_mul.h").read_text()
+    for old, new in MUL_EDITS:
+        mul = edit(mul, old, new, "uscale_mul.h")
+    (out / "uscale_mul.h").write_text(mul)
+    # Generated from Lean: copied byte for byte (CLAUDE.md).
+    shutil.copyfile(C / "uscale_pow10.h", out / "uscale_pow10.h")
     print(f"pr1_core: wrote {out}/uscale.c ({text.count(chr(10))} lines,"
           f" {nfun} functions, each as in c/uscale.c), uscale.h,"
           " uscale_mul.h, uscale_pow10.h")
