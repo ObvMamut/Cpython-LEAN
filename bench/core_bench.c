@@ -15,8 +15,9 @@
  *       a CPython build (-DCORE_BENCH_DTOA): the baseline's, or the one
  *       tools/cpython_uscale.sh builds
  * The rows are "<class> / <op>" with op short (mode 0), .17g (mode 2, 17
- * digits), .4f (mode 3, 4) and round 2 (mode 3, 2, the dtoa call inside
- * round(x, 2)). --json writes them in bench_format.py's format, so
+ * digits), .4f (mode 3, 4), round 2 (mode 3, 2, the dtoa call inside
+ * round(x, 2)) and .25g (mode 2, 25 digits: past FixedWidth's 18, so the
+ * decimal exponent and the exact path). --json writes them in bench_format.py's format, so
  * bench/compare.py compares two runs.
  *
  * Harness code, not the implementation: no Lean twin (docs/TESTING.md). */
@@ -51,8 +52,9 @@ struct op {
 
 static const struct op ops[] = {
     {"short", 0, 0}, {".4f", 3, 4}, {".17g", 2, 17}, {"round 2", 3, 2},
+    {".25g", 2, 25},
 };
-#define N_OPS 4
+#define N_OPS 5
 
 /* The classes, as bench_format.py builds them, with zero left out (the
  * router returns it before the core is called) and the sign cleared. */

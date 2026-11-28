@@ -258,11 +258,33 @@ The owner asked whether the code could be made more efficient still, for a stron
   - GCC's `cold` on `exact_path` and `pow10_le`: 8,834. GCC then optimizes the exact path for size, and `exact_path` itself falls from 4,445 to 1,586 bytes.
 
   CPython's precedent is `_Py_HOT_FUNCTION` (Include/pyport.h), `__attribute__((hot))` behind `_Py__has_attribute`.
-- **The start** (`build/m6/start/`).
+- **The start** (`build/m6/start2/`; a first run in `build/m6/start/` was taken while the machine ran at about half speed, and is not used). Comparisons alternate the two binaries, four runs each, and take each row's minimum. Two copies of the same binary then agree within 2% on every row.
   - `core_bench`: the core takes 16 to 40 ns per call, and about 200 ns for random bits at `.4f` and round 2, where the exact path runs.
-  - Through `_Py_dg_dtoa`, the patched dtoa.c is 2.1 to 14.7 times faster than the baseline's. For example, random bits at mode 0 go from 1,344 to 92 ns.
-  - The patched `_Py_dg_dtoa` takes 25 to 50 ns more than the core it calls, and up to 240 ns more for long outputs. Callgrind counts only about 240 instructions per call more in dtoa.c, so the cost is in how the digits are handed back: a 768-byte stack buffer, then Gay's byte-by-byte `nrv_alloc` copy. The router step goes first after the size step.
+  - Through `_Py_dg_dtoa`, the patched dtoa.c is 2.2 to 14.8 times faster than the baseline's. For example, random bits at mode 0 go from 695 to 47 ns. The router and the copy of the digits add about 7 ns to the core's time.
+  - **A gap the earlier benchmarks missed.** A fifth row, `.25g` (mode 2 past FixedWidth's 18 digits), shows the patched code **slower than dtoa.c** on three classes:
+    - random bits: 638 → 2,634 ns;
+    - financial: 258 → 649 ns;
+    - scientific: 239 → 628 ns;
+    - integer: 186 → 69 ns, faster.
 
+    It is D-23's leftover. The exact path divides bit by bit, over every bit of the numerator, although the quotient is only the result's 19 to 25 digits.
+
+### D-29 · 2026-11-28 · The exact path stays inlined
+
+M6's first size step, tried and dropped.
+- **Measured** (sizes of `uscale.o`; the change on core_bench rows, against the start):
+
+  | Variant | Bytes | Speed |
+  |---|---|---|
+  | as is | 12,409 | |
+  | GCC's `cold` on `exact_path` and `pow10_le` | 8,834 | random bits `.4f` and round 2 +79%, integer `.4f` +45%, scientific `.4f` +22% |
+  | `noinline` on every `big_*` helper | 10,781 to 10,897 | 3% to 12% slower on every row that reaches the exact path |
+  | `cold` on `pow10_le` and `big_divmod` | 10,763 | random bits `.4f` +5% |
+  | `cold` on `pow10_le` alone | 11,894 | integer `.25g` +15% |
+
+- **Why.** The exact path is fast because GCC inlines its small helpers into the loops that call them. The bytes and the speed are the same thing there.
+- **Not kept.** Each variant fails D-28's 3% rule, so `c/uscale.c` is unchanged.
+- **For the owner.** The `cold` variant alone would meet the size target with 1 KB to spare: after PR 3, 17,119 + 8,834 is 1,030 bytes less than today's `dtoa.o`. Its long fixed outputs, 22% to 79% slower, would still be 6 to 7 times faster than dtoa.c on random bits. Under D-28 it is not kept; the owner can choose otherwise.
 ## Open
 
 | Question | Decide in |
