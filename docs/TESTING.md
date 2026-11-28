@@ -161,8 +161,8 @@ build/cpython-ft/python -I -X gil=0 tests/ft_stress.py   # 16 threads format the
   - `core_bench_dtoa` calls `_Py_dg_dtoa` of the baseline;
   - `core_bench_dtoa_patched` calls the patched `_Py_dg_dtoa` of `build/cpython-uscale`, as `tools/cpython_uscale.sh` last built it.
 
-  Run each pinned (`taskset -c 7 build/harness/core_bench --json out.json`), and compare two runs with `bench/compare.py`. Two runs of the same build agree within 2% on every row.
+  Run each pinned (`taskset -c 7 build/harness/core_bench --json out.json`), and compare two runs with `bench/compare.py`. On the development machine, two runs taken apart can differ by a factor of two: `auto-cpufreq` turns turbo on and off, and after it turns it on the speed decays from run to run.
 
-  To compare two versions, `bench/core_ab.py A B` alternates the two binaries, four runs each by default, and takes each row's minimum. Two builds can still differ by up to 10% on a row whose code did not change, because GCC lays out and pads the unchanged functions differently (D-30). So M6 judges a step two ways:
+  To compare two versions, `bench/core_ab.py A B` runs each binary once and discards it, then runs them in rounds, four by default, in the order AB, BA, AB, BA. Each row's change is the median over the rounds of B's time over A's in the same round, so a drift favours each side equally often and a round that straddles a change of clock is ignored. Two copies of one binary then read within 2% on every row. The first version ran A before B in every round and compared the minima, and two copies read up to 7% apart, against B ([D-35](DECISIONS.md#d-35--2026-11-28--the-ab-was-biased-against-b)). Two builds can also differ by 1% to 2.5% on a row whose code did not change, because GCC lays out and pads the unchanged functions differently. So M6 judges a step two ways:
   - `bench/core_layouts.sh A/uscale.c B/uscale.c` repeats the A/B under four code layouts, built with different function and loop alignments, and prints each row's median change;
   - `core_bench --row "<class> / <op>"` runs one row alone, for its instruction count under `valgrind --tool=cachegrind`.
