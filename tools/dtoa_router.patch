@@ -1,0 +1,160 @@
+tools/dtoa_router.patch: route _Py_dg_dtoa mode 0 to Python/uscale.c.
+
+Against CPython cb9d78f2b75bf2185c139c8fbd3d3c0bc03f693e (CPYTHON_COMMIT in
+harness/Makefile). tools/cpython_uscale.sh copies c/uscale.c, c/uscale.h,
+c/uscale_mul.h and c/uscale_pow10.h into Python/ and applies this with
+git apply, which also handles the CRLF endings of the PCbuild files.
+
+- Python/dtoa.c: after the quick returns for Infinity, NaN and zero, with
+  the sign already set and cleared from u, mode 0 has uscale_dtoa_short
+  write its digits straight into a result from rv_alloc, so
+  _Py_dg_freedtoa keeps working (docs/SPEC.md, SPEC_05), and sets *rve as
+  nrv_alloc would. rv_alloc(USCALE_SHORT_BUFSIZE - 1) has room for
+  USCALE_SHORT_BUFSIZE bytes and takes the same Balloc(0) block as
+  nrv_alloc's rv_alloc(n) for every n <= 17, so only the copy goes (D-33).
+  Modes outside 0..9, which dtoa.c reads as mode 0 further down, still take
+  Gay's path.
+- No fallback: uscale_dtoa_short handles every positive finite nonzero x
+  and has no failure return (c/uscale.h), so mode 0 never reaches Gay's
+  code (D-26). Gay's code stays for the other modes.
+- Makefile.pre.in: the object in PYTHON_OBJS, and the header dependencies.
+  uscale.c reads the double with memcpy, not through a union, so it needs no
+  $(CFLAGS_ALIASING) rule like dtoa.o's.
+- PCbuild: uscale.c wherever dtoa.c is listed (pythoncore and
+  _freeze_module, with their .filters), and the headers in pythoncore.
+  Built with MSVC in CI (.github/workflows/platforms.yml): x64, x86, ARM64.
+
+diff --git a/Makefile.pre.in b/Makefile.pre.in
+index 3b99b2d..8ce0c7b 100644
+--- a/Makefile.pre.in
++++ b/Makefile.pre.in
+@@ -544,6 +544,7 @@ PYTHON_OBJS=	\
+ 		Python/pystrtod.o \
+ 		Python/pystrhex.o \
+ 		Python/dtoa.o \
++		Python/uscale.o \
+ 		Python/fileutils.o \
+ 		Python/suggestions.o \
+ 		Python/perf_trampoline.o \
+@@ -3311,6 +3312,10 @@ regen-jit: $(JIT_TARGETS)
+ Python/dtoa.o: Python/dtoa.c
+ 	$(CC) -c $(PY_CORE_CFLAGS) $(CFLAGS_ALIASING) -o $@ $<
+ 
++Python/dtoa.o: $(srcdir)/Python/uscale.h
++Python/uscale.o: $(srcdir)/Python/uscale.h $(srcdir)/Python/uscale_mul.h \
++		$(srcdir)/Python/uscale_pow10.h
++
+ Python/ceval.o: Python/ceval.c
+ 	$(CC) -c $(PY_CORE_CFLAGS) $(CFLAGS_CEVAL) -o $@ $<
+ 
+diff --git a/PCbuild/_freeze_module.vcxproj b/PCbuild/_freeze_module.vcxproj
+index bf43013..f55ca29 100644
+--- a/PCbuild/_freeze_module.vcxproj
++++ b/PCbuild/_freeze_module.vcxproj
+@@ -288,6 +288,7 @@
+     <ClCompile Include="..\Python\tracemalloc.c" />
+     <ClCompile Include="..\Python\typecache.c" />
+     <ClCompile Include="..\Python\uniqueid.c" />
++    <ClCompile Include="..\Python\uscale.c" />
+   </ItemGroup>
+   <ItemGroup>
+     <ClInclude Include="..\PC\pyconfig.h" />
+diff --git a/PCbuild/_freeze_module.vcxproj.filters b/PCbuild/_freeze_module.vcxproj.filters
+index 6ff943f..70456d0 100644
+--- a/PCbuild/_freeze_module.vcxproj.filters
++++ b/PCbuild/_freeze_module.vcxproj.filters
+@@ -508,6 +508,9 @@
+     <ClCompile Include="..\Python\uniqueid.c">
+       <Filter>Source Files</Filter>
+     </ClCompile>
++    <ClCompile Include="..\Python\uscale.c">
++      <Filter>Source Files</Filter>
++    </ClCompile>
+     <ClCompile Include="..\Objects\tupleobject.c">
+       <Filter>Source Files</Filter>
+     </ClCompile>
+diff --git a/PCbuild/pythoncore.vcxproj b/PCbuild/pythoncore.vcxproj
+index d16aa7b..4eb2154 100644
+--- a/PCbuild/pythoncore.vcxproj
++++ b/PCbuild/pythoncore.vcxproj
+@@ -437,6 +437,9 @@
+     <ClInclude Include="..\Python\condvar.h" />
+     <ClInclude Include="..\Python\stdlib_module_names.h" />
+     <ClInclude Include="..\Python\thread_nt.h" />
++    <ClInclude Include="..\Python\uscale.h" />
++    <ClInclude Include="..\Python\uscale_mul.h" />
++    <ClInclude Include="..\Python\uscale_pow10.h" />
+   </ItemGroup>
+   <ItemGroup>
+     <ClCompile Include="..\Modules\_abc.c" />
+@@ -716,6 +719,7 @@
+     <ClCompile Include="..\Python\tracemalloc.c" />
+     <ClCompile Include="..\Python\typecache.c" />
+     <ClCompile Include="..\Python\uniqueid.c" />
++    <ClCompile Include="..\Python\uscale.c" />
+   </ItemGroup>
+   <ItemGroup Condition="$(IncludeExternals)">
+     <ClCompile Include="..\Modules\zlibmodule.c" />
+diff --git a/PCbuild/pythoncore.vcxproj.filters b/PCbuild/pythoncore.vcxproj.filters
+index 99b2631..73e97d5 100644
+--- a/PCbuild/pythoncore.vcxproj.filters
++++ b/PCbuild/pythoncore.vcxproj.filters
+@@ -357,6 +357,15 @@
+     <ClInclude Include="..\Python\thread_nt.h">
+       <Filter>Python</Filter>
+     </ClInclude>
++    <ClInclude Include="..\Python\uscale.h">
++      <Filter>Python</Filter>
++    </ClInclude>
++    <ClInclude Include="..\Python\uscale_mul.h">
++      <Filter>Python</Filter>
++    </ClInclude>
++    <ClInclude Include="..\Python\uscale_pow10.h">
++      <Filter>Python</Filter>
++    </ClInclude>
+     <ClInclude Include="..\Python\condvar.h">
+       <Filter>Python</Filter>
+     </ClInclude>
+@@ -1649,6 +1658,9 @@
+     <ClCompile Include="..\Python\uniqueid.c">
+       <Filter>Python</Filter>
+     </ClCompile>
++    <ClCompile Include="..\Python\uscale.c">
++      <Filter>Python</Filter>
++    </ClCompile>
+     <ClCompile Include="..\Python\bootstrap_hash.c">
+       <Filter>Python</Filter>
+     </ClCompile>
+diff --git a/Python/dtoa.c b/Python/dtoa.c
+index f412278..10354c4 100644
+--- a/Python/dtoa.c
++++ b/Python/dtoa.c
+@@ -133,6 +133,7 @@
+ #if _PY_SHORT_FLOAT_REPR == 1
+ 
+ #include "float.h"
++#include "uscale.h"               // uscale_dtoa_short()
+ 
+ #define MALLOC PyMem_Malloc
+ #define FREE PyMem_Free
+@@ -2271,6 +2272,20 @@ _Py_dg_dtoa(double dd, int mode, int ndigits,
+         return nrv_alloc("0", rve, 1);
+     }
+ 
++    /* Mode 0: the shortest round-trip digits, from Python/uscale.c, which
++       handles every finite nonzero x (uscale.h), written in place. */
++    if (mode == 0) {
++        char *digits = rv_alloc(USCALE_SHORT_BUFSIZE - 1);
++        int n;
++
++        if (digits == NULL)
++            return NULL;
++        n = uscale_dtoa_short(dval(&u), digits, decpt);
++        if (rve)
++            *rve = digits + n;
++        return digits;
++    }
++
+     /* compute k = floor(log10(d)).  The computation may leave k
+        one too large, but should never leave k too small. */
+     b = d2b(&u, &be, &bbits);

@@ -1,0 +1,6 @@
+# CPython baseline checkout and harness binaries (harness/Makefile)
+build/
+__pycache__/
+
+# Lake build output and the Mathlib checkout (lean/lakefile.toml)
+lean/.lake/

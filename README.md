@@ -4,7 +4,18 @@ This project replaces the digit generation core of CPython's `Python/dtoa.c` wit
 
 > For every finite binary64 value, the shortest printer returns the shortest decimal that round trips, choosing the closest one when several qualify, and the fixed printers return the correctly rounded (ties to even) decimal. All of this is machine checked in Lean against an exact rational model, and the C code matches CPython's current output bit for bit on every test.
 
-**Status, 27 November 2026: pre-M0. Nothing is proven or built yet.** The claim above is the target. Progress is tracked in [docs/STATUS.md](docs/STATUS.md).
+**Status, 27 November 2026: M0, M1 and M2 done; M3 in progress.**
+- There is a harness that calls CPython's own dtoa.c, and the CPython contract is checked.
+- `lean/Uscale/Spec.lean` states what the printers must do. Claude wrote it, and the owner has not reviewed it yet. Before any proof, its definitions were run against dtoa.c on 79,918 cases, with 0 mismatches.
+- **Proven in Lean**, with no `sorry` and without `native_decide`:
+  - the uscale scaling step, for every power of ten with |p| ≤ 400: Cox's Theorem 1;
+  - Cox's optimized 64-bit uscale, on every input the printers give it;
+  - the shortest printer, the fixed width printer and the exact fallback;
+  - end to end: `_Py_dg_dtoa`'s modes 0, 2 and 3, as the word-level Lean twins compute them, meet `Spec.lean` for every 64-bit pattern and every C `int` ndigits (`dtoa_mode0_correct`, `dtoa_mode2_correct`, `dtoa_mode3_correct`).
+- **In progress:** the C core, translated from those twins, and its differential tests. The C itself is not proven; see below.
+- The table of powers of ten is generated from Lean into `c/uscale_pow10.h`.
+
+The claim above is the target. Progress is tracked in [docs/STATUS.md](docs/STATUS.md).
 
 ## What is proven and what is not
 
@@ -26,12 +37,13 @@ This project replaces the digit generation core of CPython's `Python/dtoa.c` wit
 - Mode 0 (`repr`) goes to the shortest printer.
 - Modes 2 and 3 (`'e'`, `'g'`, `'f'`, `round`) go to the fixed width printer when the answer needs at most 18 digits. Longer answers go to a small exact path.
 
-The Lean script that defines the table of powers of ten also writes it out as a C header, so the C table equals the proven one. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the C and [docs/PROOF.md](docs/PROOF.md) for the proofs.
+The Lean script that defines the table of powers of ten also writes it out as a C header, so the C table equals the proven one. The header is packed: every 16th entry and a 2-bit correction for each entry. A kernel check proves that the C's way of rebuilding an entry, modelled word by word in Lean, gives the proven entry for all 650 of them, p ∈ [−308, 341], the range the C reads. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the C and [docs/PROOF.md](docs/PROOF.md) for the proofs.
 
 ## Trust base
 
-- Every main theorem may depend only on the axioms `propext`, `Classical.choice` and `Quot.sound`. CI checks `#print axioms` and that no `sorry` remains.
-- The large powers check might use `native_decide`. If it does, the Lean compiler joins the trusted base, and that will be disclosed here and in the paper. *Not used so far.*
+- Every main theorem may depend only on the axioms `propext`, `Classical.choice` and `Quot.sound`. `tools/check.sh` checks `#print axioms`, that no `sorry`, `admit`, axiom declaration or `native_decide` remains, and that the header regenerates identically. CI runs it on every push ([D-19](docs/DECISIONS.md#d-19--2026-11-27--a-ci-workflow-run-only-on-push)); the first run, on 28 Nov 2026, passed.
+- The large powers check and the other range checks run in the Lean kernel through `decide +kernel`. The largest takes 34 s, so `native_decide` is not used and the Lean compiler is not in the trusted base ([D-14](docs/DECISIONS.md#d-14--2026-11-27--the-large-powers-run-in-the-kernel-without-native_decide)).
+- rnd₆₄, the IEEE model the statements use, is proven to agree with Lean core's own binary64 model: its bit reading and its `Float.ofScientific` rounding ([D-22](docs/DECISIONS.md#d-22--2026-11-27--rnd-checked-against-lean-cores-binary64-model)).
 - The C is not verified (item 2 above).
 
 ## Prior work
@@ -54,7 +66,7 @@ As far as our searches show, nobody has proven Cox's printers correct in a proof
 
 ## AI disclosure
 
-Claude (Anthropic) writes most of the proofs and the C translation, under the rules in [CLAUDE.md](CLAUDE.md). The owner writes the theorem statements in `lean/Uscale/Spec.lean` and reviews every line, and can explain any line without notes. This disclosure is repeated in every PR description and in the discussion post.
+Claude (Anthropic) writes the proofs and the C translation. Since 27 November 2026 it also writes the theorem statements in `lean/Uscale/Spec.lean`, and it works autonomously under the rules in [CLAUDE.md](CLAUDE.md) ([D-15](docs/DECISIONS.md#d-15--2026-11-27--the-owner-hands-the-project-to-claude)). Before anything goes upstream, the owner reviews every line, the statements first, and must be able to explain any line without notes. This disclosure is repeated in every PR description and in the discussion post.
 
 ## Sources
 
