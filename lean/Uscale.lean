@@ -31,3 +31,4 @@ import Uscale.SpecRef
 import Uscale.Bounds
 import Uscale.CoreModel
 import Uscale.TrimWord
+import Uscale.MulSplit

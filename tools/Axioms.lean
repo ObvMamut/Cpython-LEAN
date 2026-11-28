@@ -70,6 +70,8 @@ open Uscale
 #print axioms trim_test
 #print axioms trim_step_word_eq
 #print axioms trim_zeros_word_eq
+#print axioms mul64_split
+#print axioms mul64_split_words
 #print axioms CoreModel.unpack_eq_ourUnpacked
 #print axioms CoreModel.coreValue_unpack
 #print axioms CoreModel.model_ofScientific_eq_rnd64

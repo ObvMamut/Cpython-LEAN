@@ -12,7 +12,7 @@ This project replaces the digit generation core of CPython's `Python/dtoa.c` wit
   - Cox's optimized 64-bit uscale, on every input the printers give it;
   - the shortest printer, the fixed width printer and the exact fallback;
   - end to end: `_Py_dg_dtoa`'s modes 0, 2 and 3, as the word-level Lean twins compute them, meet `Spec.lean` for every 64-bit pattern and every C `int` ndigits (`dtoa_mode0_correct`, `dtoa_mode2_correct`, `dtoa_mode3_correct`).
-- **In progress:** the C core, translated from those twins, and its differential tests. The C itself is not proven; see below.
+- **The C core**, translated from those twins, with its differential tests. The C itself is not proven, apart from a few leaf functions; see below.
 - The table of powers of ten is generated from Lean into `c/uscale_pow10.h`.
 
 The claim above is the target. Progress is tracked in [docs/STATUS.md](docs/STATUS.md).
@@ -27,6 +27,13 @@ The claim above is the target. Progress is tracked in [docs/STATUS.md](docs/STAT
 
    All four are proven as algorithms over integers and rationals.
 2. **Not proven:** that the C source implements those algorithms. The C is a line by line translation of the Lean definitions. A shared generated table and differential testing tie the two together. That is evidence, not proof.
+
+   The exception is a few leaf functions ([D-38](docs/DECISIONS.md#d-38--2026-11-28--cbmc-proves-the-cs-leaf-functions-for-every-input)). CBMC, a bounded model checker for C, proves for every input that they meet their Lean statements:
+   - the portable 64 × 64 → 128-bit multiply, with a Lean lemma for its algebra;
+   - the bit field extraction and `unpack64`;
+   - `bit_length64` and `floor_div_pow2`.
+
+   It also proves that `digit_string` stays inside its buffers. These are proofs about the C, as CBMC reads C. They cover none of the printers' own logic.
 3. **Out of scope unless time remains:** parsing (`float(str)`).
    - Gains on short inputs are about 1×, and the contract surface is larger.
    - `_Py_dg_strtod` stays Gay's code.
@@ -44,7 +51,7 @@ The Lean script that defines the table of powers of ten also writes it out as a 
 - Every main theorem may depend only on the axioms `propext`, `Classical.choice` and `Quot.sound`. `tools/check.sh` checks `#print axioms`, that no `sorry`, `admit`, axiom declaration or `native_decide` remains, and that the header regenerates identically. CI runs it on every push ([D-19](docs/DECISIONS.md#d-19--2026-11-27--a-ci-workflow-run-only-on-push)); the first run, on 28 Nov 2026, passed.
 - The large powers check and the other range checks run in the Lean kernel through `decide +kernel`. The largest takes 34 s, so `native_decide` is not used and the Lean compiler is not in the trusted base ([D-14](docs/DECISIONS.md#d-14--2026-11-27--the-large-powers-run-in-the-kernel-without-native_decide)).
 - rnd₆₄, the IEEE model the statements use, is proven to agree with Lean core's own binary64 model: its bit reading and its `Float.ofScientific` rounding ([D-22](docs/DECISIONS.md#d-22--2026-11-27--rnd-checked-against-lean-cores-binary64-model)).
-- The C is not verified (item 2 above).
+- The C is not verified, apart from the leaf functions of item 2. Their CBMC proofs also trust CBMC 6.11.0, its C front end (LP64, as on x86-64) and its SAT solver, CaDiCaL 3.0.0.
 
 ## Prior work
 
