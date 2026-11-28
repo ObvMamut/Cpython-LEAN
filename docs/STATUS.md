@@ -4,6 +4,16 @@ Update this at the end of every session ([CLAUDE.md](../CLAUDE.md#how-a-session-
 
 ## Now
 
+**PR 1 is packaged** (28 Nov 2026, [D-24](DECISIONS.md#d-24--2026-11-28--pr-1s-file-is-cut-from-c-by-a-script)). `tools/pr1.sh` writes `build/pr1/pr1.patch` against the pinned baseline. The patch has 11 files and 1,460 added lines. 838 of them are the generated table, and `Python/uscale.c` is 236 code lines (19 functions, each byte-identical to `c/uscale.c`'s), 15.3 KB of object code. The description and NEWS entry are in [PR1_DRAFT.md](PR1_DRAFT.md). Rerun by Claude, `tools/pr1.sh test`:
+
+```
+pr1: the patch applies to a fresh checkout of the baseline
+pr1: the cut core compiles cleanly with strict warnings (default, portable multiply, NDEBUG)
+make smelly  OK: all exported symbols of all libraries are prefixed with 'Py' or '_Py' ...
+CPython      build/cpython-pr1, mode 0 routed: "All 15 tests OK ... run=3,363 skipped=304 ... Result: SUCCESS"
+pr1: Python-level output identical to the baseline, 480074 lines
+```
+
 **Mode 3 no longer computes the decimal exponent** (28 Nov 2026, [D-23](DECISIONS.md#d-23--2026-11-28--mode-3-without-the-decimal-exponent)). One uscale call at p = ndigits when the shift is in range, the empty result or the exact path otherwise, proven as `dtoa_mode3_fast_correct` (Mode3Fast.lean) with `DtoaMode3Correct` unchanged. Mode 3 is now faster than Gay's on every input class. Rerun by Claude on the committed code:
 
 ```
@@ -144,12 +154,15 @@ The one remaining warning is Lake's advice to add `module` to files that import 
 - 32-bit, big endian and MSVC;
 - the 10⁹ nightly runs, which start in M3;
 - a free-threaded build of the baseline;
+- `_decimal`'s C tests, skipped in every local build, the baseline's included: the host has no libmpdec. `_decimal` does not call dtoa;
 - CI, which does not exist yet, so the axiom, `sorry` and header checks are run by hand.
 
 ## Next
 
 1. **Claude.**
-   - PR 1 as it would be sent: a patch against the pinned CPython with only mode 0's code in `Python/uscale.c`, a NEWS entry, and a draft PR description in `docs/`.
+   - PR 2 packaged the same way, on top of PR 1, and a draft of PR 3 (deleting Gay's digit generation, strtod kept; in progress).
+   - Other platforms: i386, s390x (big endian) through QEMU, sanitizers, a free-threaded build (in progress).
+   - The 10⁹ differential run, `tools/diff_big.sh` (in progress).
 2. **The owner, whenever there is time.** None of this blocks Claude.
    - Review the branch `autonomous`, then merge it into `main`. Start with the statements in `Spec.lean`, then the departures from Cox in PROOF.md and D-18's finding.
    - Choose a licence for the repository (DECISIONS, Open).

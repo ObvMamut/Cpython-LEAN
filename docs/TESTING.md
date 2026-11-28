@@ -12,7 +12,7 @@ Sizes and schedules are intentions. Adjust them when reality says so.
 
 | Suite | What it covers | Size | When it runs |
 |---|---|---|---|
-| Differential, random bits | All three modes; uniformly random 64-bit patterns; ndigits from 0 to 20, and negative for mode 3 | 10⁹ per mode | nightly on the NAS |
+| Differential, random bits | All three modes; uniformly random 64-bit patterns; ndigits from 0 to 20, and negative for mode 3 | 10⁹ per mode | `tools/diff_big.sh`, by hand for now: no NAS job exists |
 | Differential, structured | The structured inputs below | about 10⁷ | every commit |
 | Lean versus C | Compiled Lean definitions against the C, on the same inputs | 10⁸ | every commit |
 | Fuzzing | A libFuzzer harness comparing new and old, under ASan and UBSan | continuous | a weekly campaign |
@@ -58,9 +58,11 @@ make -C harness mul-test                          # the multiply, native and for
 python3 -I tools/hard_cases.py > build/hard_cases.txt   # the hard cases (3 s, deterministic)
 make -C harness diff DIFF_ARGS="--cases $PWD/build/hard_cases.txt"   # c/uscale.c vs _Py_dg_dtoa, modes 0, 2, 3, both multiply paths
 make -C harness diff DIFF_ARGS="--count 100000000 --subnormals 10000000"   # the big random run
+tools/diff_big.sh                                 # the long run: 10^9 patterns, 10^8 subnormals, 12 parallel shards, both multiply paths
 make -C harness twins                             # c/uscale.c vs the Lean twins, under the Lean interpreter
 tools/cpython_uscale.sh test                      # patched CPython, mode 0 routed (PR 1): the float test subset
 USCALE_MODES=023 tools/cpython_uscale.sh fulltest -j16   # modes 0, 2 and 3 routed (PR 2): the whole suite
+tools/pr1.sh test                                 # PR 1 as sent: the mode 0 cut of c/, its patch, its build and checks
 build/cpython/python -I bench/bench_format.py     # timings, one interpreter at a time (bench/compare.py)
 ```
 
@@ -79,7 +81,9 @@ build/cpython/python -I bench/bench_format.py     # timings, one interpreter at 
 | `tools/hard_cases.py` | The hardest printing cases for every binade, by exact search. |
 | `tests/mul_test.c` | `c/uscale_mul.h` against a reference built from 16-bit pieces. |
 | `tests/py_format_diff.py` | Python-level output, `repr`, `str`, `e`/`f`/`g`/`%` and `round`, written to a file on each interpreter, for a byte comparison of the baseline with the patched build. |
-| `tools/cpython_uscale.sh` | Builds the pinned CPython with the router patches applied, then runs its tests. |
+| `tools/cpython_uscale.sh` | Builds the pinned CPython with the router patches applied, then runs its tests. `USCALE_DST` and `USCALE_CONFIGURE` keep other configurations in their own trees. |
+| `tools/diff_big.sh` | The long differential run: diffcheck in parallel shards with consecutive seeds, on both multiply paths. |
+| `tools/pr1_core.py`, `tools/pr1.sh` | PR 1 as it would be sent. The script cuts the mode 0 code out of `c/` and fails if any function it keeps differs from `c/uscale.c`, or if the cut still mentions modes 2 and 3. `pr1.sh test` builds the patch and compares Python-level output with the baseline. |
 
 ### The M0 check
 

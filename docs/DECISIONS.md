@@ -202,6 +202,15 @@ D-21 left mode 3 slower than Gay's code on some inputs: it computed j = ⌊log�
 - **Mode 2 keeps j** for n ≥ 19 only, as before. FixedWidth for n ≤ 18 never needed it.
 - **What is still slow:** case 4 with a denominator other than 1, for example integers in [2^47, 2^48) at `.4f` and long fractional output, still uses bit-by-bit division. Word-sized division when both operands fit would cover it. Left for later.
 
+### D-24 · 2026-11-28 · PR 1's file is cut from c/ by a script
+
+PR 1 routes mode 0 only, so its `Python/uscale.c` should carry only mode 0's code. Keeping a second copy by hand would let the two drift apart. Instead `tools/pr1_core.py` cuts it from `c/uscale.c` on every run:
+- it keeps sections 1 to 8 and drops the field readers and two helpers that only modes 2 and 3 call, then renumbers the sections;
+- it rewords the eight comments that mention modes 2 and 3;
+- it fails if any function it keeps is not byte-identical to the one in `c/uscale.c`, if the cut still names code it leaves out, or if a line exceeds 79 characters.
+
+So the differential tests and the Lean twin check, which run `c/uscale.c`, cover every function in PR 1. `tools/pr1.sh` builds the patch against the pinned baseline from that cut, `tools/dtoa_router.patch` and a NEWS entry. `pr1.sh test` checks that the patch applies to a fresh checkout, builds it and runs its checks. The upstream file's comments name this repository by URL, because their file names (lean/…, docs/…) are relative to it.
+
 ## Open
 
 | Question | Decide in |

@@ -22,11 +22,16 @@
 #
 # USCALE_SRC=DIR takes the four files from DIR instead of c/, to try a
 # candidate core without touching c/.
+#
+# USCALE_DST=DIR builds in DIR instead of build/cpython-uscale, so that two
+# configurations can be kept side by side (tools/pr1.sh uses
+# build/cpython-pr1). USCALE_CONFIGURE="ARGS" passes ARGS to ./configure on
+# the first build of a tree, for example --disable-gil.
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BASE=$ROOT/build/cpython
-DST=$ROOT/build/cpython-uscale
+DST=${USCALE_DST:-$ROOT/build/cpython-uscale}
 case ${USCALE_MODES:-0} in
 0)   PATCHES="$ROOT/tools/dtoa_router.patch" ;;
 023) PATCHES="$ROOT/tools/dtoa_router.patch
@@ -77,12 +82,12 @@ setup() {
     test -d "$BASE/.git" ||
         die "no baseline in build/cpython: run 'make -C harness cpython'"
     if [ ! -d "$DST/.git" ]; then
-        echo "cpython_uscale: cloning build/cpython into build/cpython-uscale"
+        echo "cpython_uscale: cloning build/cpython into $DST"
         git clone -q --no-checkout "$BASE" "$DST"
         git -C "$DST" -c advice.detachedHead=false checkout -q "$COMMIT"
     fi
     test "$(git -C "$DST" rev-parse HEAD)" = "$COMMIT" ||
-        die "build/cpython-uscale is not at $COMMIT"
+        die "$DST is not at $COMMIT"
 
     for f in $FILES; do
         test -f "$SRC/$f" || die "missing $SRC/$f"
@@ -116,12 +121,12 @@ build() {
     setup
     start=$(date +%s)
     if [ ! -f "$DST/Makefile" ]; then
-        echo "cpython_uscale: ./configure"
-        (cd "$DST" && ./configure -q)
+        echo "cpython_uscale: ./configure ${USCALE_CONFIGURE:-}"
+        # shellcheck disable=SC2086
+        (cd "$DST" && ./configure -q ${USCALE_CONFIGURE:-})
     fi
     log=$DST/build-uscale.log
-    echo "cpython_uscale: make -j$JOBS," \
-         "log in build/cpython-uscale/build-uscale.log"
+    echo "cpython_uscale: make -j$JOBS, log in $log"
     if ! make -C "$DST" -j"$JOBS" >"$log" 2>&1; then
         tail -n 40 "$log"
         die "make failed"

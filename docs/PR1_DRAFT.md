@@ -8,7 +8,9 @@
 
 ## The patch
 
-- **New:** `Python/uscale.c`, `Python/uscale.h`, `Python/uscale_mul.h`, `Python/uscale_pow10.h`. This is the mode 0 part of `c/uscale.c` only: unpack, the logarithms, the table, uscale, the unrounded operations, `trim_zeros`, Short and the digit string. FixedWidth, the exact path and the mode 2 and 3 router wait for PR 2.
+`tools/pr1.sh` writes it to `build/pr1/pr1.patch`, generated from `c/` and never edited by hand. `tools/pr1.sh test` also builds it and checks it (below).
+
+- **New:** `Python/uscale.c`, `Python/uscale.h`, `Python/uscale_mul.h`, `Python/uscale_pow10.h`. This is the mode 0 part of `c/uscale.c` only, cut by `tools/pr1_core.py`: the helpers, the logarithms, unpack64, uscale and the table, the unrounded operations, `trim_zeros`, Short and the digit string. That is 19 functions, each byte-identical to the one in `c/uscale.c`, in 236 lines of code; 15.3 KB of object code, 12.8 KB of it the table. FixedWidth, the exact path and the mode 2 and 3 router wait for PR 2.
 - **Changed:** `Python/dtoa.c` gets 11 lines. After its quick returns for Infinity, NaN and zero, mode 0 calls `uscale_dtoa_short` and returns the digits through `nrv_alloc` (`tools/dtoa_router.patch`).
 - **Build files:** `Makefile.pre.in`, and the `pythoncore` and `_freeze_module` projects with their `.filters` files under `PCbuild`.
 - **NEWS:** `Misc/NEWS.d/next/Core_and_Builtins/<date>.gh-issue-NNNNNN.<nonce>.rst`, made with `blurb add`:
@@ -21,7 +23,7 @@
 
 `_Py_dg_dtoa` in mode 0, which `repr(float)` and `str(float)` use, now gets its digits from a new file, `Python/uscale.c`. It implements Russ Cox's shortest printer ("Floating-Point Printing and Parsing Can Be Simple And Fast", 2026), which Go ships. The interface, the output and the memory contract (`_Py_dg_freedtoa`) are unchanged. Every other mode, and `_Py_dg_strtod`, still runs Gay's code.
 
-**Why:** `repr` is **TODO: 2.0 to 6.6 times** faster, depending on the input (numbers and command in the discussion thread). The new code is about 700 lines of C with no heap allocation and no floating point after the bits are read.
+**Why:** `repr` is **TODO: 2.0 to 6.6 times** faster, depending on the input (numbers and command in the discussion thread). The new code is about 240 lines of C plus a generated table, with no heap allocation and no floating point after the bits are read.
 
 **Output is identical:** **TODO: rerun on main.** On the pinned baseline, the new code matched `_Py_dg_dtoa` byte for byte on 10^8 random bit patterns, 10^7 random subnormals, every power of two and exponent boundary, and 314,547 doubles chosen as the hardest for each binade, on both the 128-bit multiply and the portable 32-bit path. The full test suite passes.
 
