@@ -77,7 +77,7 @@ The new C file has to be listed wherever `dtoa.c` is:
 | SPEC_03 | `_Py_dg_dtoa` mode 3 | code `'f'` (pystrtod.c:1271–1272) | `f"{x:.2f}"`, `%f` | Digits up to ndigits after the point; the result may be empty; ndigits clamped as in gh-158446 | M0 |
 | SPEC_04 | `_Py_dg_dtoa` mode 3 | `double_round` (floatobject.c:912) | `round(x, n)`, n from −308 to 323 | Same as SPEC_03, including negative ndigits; the result is reparsed by `_Py_dg_strtod` | M0 |
 | SPEC_05 | `_Py_dg_freedtoa` | every caller | memory | The caller frees the returned buffer; a NULL return means only out of memory | M0 |
-| SPEC_06 | `_Py_dg_strtod` | `_PyOS_ascii_strtod`, `double_round` | `float(s)`, float literals, `round` | Stays Gay's code in this project (stretch goal) | M0 |
+| SPEC_06 | `_Py_dg_strtod` | `_PyOS_ascii_strtod`, `double_round` | `float(s)`, float literals, `round` | Gay's code, except that PR 4's draft computes the value of inputs of at most 19 significant digits that miss Gay's fast path (M7, D-39) | M0 |
 | SPEC_07 | `struct _dtoa_state` | `pycore_interp_structs.h` | per-interpreter big integer pools | Stays while `_Py_dg_strtod` still needs it | M0 |
 
 Two facts drive the architecture:
@@ -166,7 +166,9 @@ The raw outputs quoted below come from `pycheck --probe` at the baseline.
 
 ### SPEC_06 and SPEC_07
 
-Unchanged in this project.
+SPEC_07 is unchanged in this project. SPEC_06's contract is unchanged too: `_Py_dg_strtod` returns the correctly rounded double, ties to even, sets `*se` to the end of what it read, sets `errno` to ERANGE on overflow, and keeps the sign of zero.
+
+PR 4's draft (M7, D-39) changes how one part of that is computed. After Gay's parsing of the syntax and his floating-point fast path (at most 15 digits times a power of ten up to 10^22), an input with at most 19 significant digits goes to `uscale_strtod_digits`. If that returns a double, `_Py_dg_strtod` returns it, with the sign applied. If it declines (a power of ten outside [−308, 341], or a result that rounds to 0 or to infinity), Gay's big-integer code runs as before. So the syntax, `*se`, `errno`, the signs of zero and every input of 20 or more digits stay Gay's.
 
 ## M0 to-do
 

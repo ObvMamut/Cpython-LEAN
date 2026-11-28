@@ -36,6 +36,8 @@
  *                cases of Uscale.dtoa_mode3_fast)
  *   G d          digit_string d                    -> "digits" n
  *   Z n d        trim_step n (d, 0), the word twin  -> d k
+ *   Q d p        uscale_strtod_digits d p, parsing  -> r bits (r = -1,
+ *                bits 0 where it declines; Uscale.parse_digits)
  * Bit patterns are 0x followed by 16 hex digits; every other number is
  * decimal. For D the C side is the router as tools/dtoa_router.patch and
  * tools/dtoa_router_modes23.patch make it, on finite nonzero b of either
@@ -199,6 +201,15 @@ put_digit_string(uint64_t d)
     printf("G %" PRIu64 " | ", d);
     put_digits(buf, (int)strlen(buf));
     printf(" %d\n", n);
+}
+
+static void
+put_parse(uint64_t d, int p)
+{
+    uint64_t bits = 0;
+    int r = uscale_strtod_digits(d, p, &bits);
+
+    printf("Q %" PRIu64 " %d | %d %" PRIu64 "\n", d, p, r, r == 0 ? bits : 0);
 }
 
 static void
@@ -490,13 +501,61 @@ gen(unsigned long long count, uint64_t seed)
             put_trim_step(n, e % (UINT64_MAX / p2 + 1) * p2);
         }
     }
+
+    /* Q: parsing (D-39). d at the edges of its digit counts and of 2^53
+       and 2^64; p at the table's ends, Gay's fast-path limits and where
+       results overflow or vanish; each d with each p. Then the core's own
+       shortest digits of random doubles, d * 10^p as repr writes them, and
+       random d of 1 to 19 digits with random p in [-360, 360]. Appended
+       after every other kind, so their lines stay the same. */
+    {
+        static const uint64_t ds[] = {
+            1, 2, 9, 10, 11, 99, 4503599627370496u, 9007199254740991u,
+            9007199254740992u, 9007199254740993u, 999999999999999u,
+            1000000000000000u, 9999999999999999u, 10000000000000000u,
+            17976931348623157u, 22250738585072014u, 49406564584124654u,
+            24703282292062327u, 99999999999999999u, 100000000000000000u,
+            999999999999999999u, 9223372036854775807u, 9223372036854775808u,
+            9999999999999999999u, 10000000000000000000u, UINT64_MAX,
+        };
+        static const int ps[] = {
+            -360, -344, -343, -342, -325, -324, -323, -309, -308, -307,
+            -300, -100, -28, -27, -23, -22, -1, 0, 1, 15, 22, 23, 27, 28,
+            100, 289, 290, 291, 292, 300, 307, 308, 309, 340, 341, 342,
+        };
+
+        for (size_t i = 0; i < sizeof ds / sizeof ds[0]; i++) {
+            for (size_t j = 0; j < sizeof ps / sizeof ps[0]; j++) {
+                put_parse(ds[i], ps[j]);
+            }
+        }
+        for (unsigned long long i = 0; i < count / 20; i++) {
+            uint64_t b = pick_positive(&r);
+            uint64_t a = rnd(&r);
+            uint64_t c = rnd(&r);
+            char digits[USCALE_SHORT_BUFSIZE];
+            double x;
+            int decpt, n, k, p;
+            uint64_t d = 0;
+
+            memcpy(&x, &b, sizeof x);
+            n = uscale_dtoa_short(x, digits, &decpt);
+            for (k = 0; k < n; k++) {
+                d = d * 10 + (uint64_t)(digits[k] - '0');
+            }
+            put_parse(d, decpt - n);
+            k = (int)(a % 19) + 1;
+            p = (int)(c % 721) - 360;
+            put_parse(a % pow10_u64(k) + (k > 1 ? pow10_u64(k - 1) : 1), p);
+        }
+    }
     free(xs);
 }
 
 /* ---- Comparing ---- */
 
 #define LINE_MAX_LEN 4096
-#define KINDS "KLPUNTSFJREDGZ"
+#define KINDS "KLPUNTSFJREDGZQ"
 
 static int
 compare(const char *cpath, const char *lpath)

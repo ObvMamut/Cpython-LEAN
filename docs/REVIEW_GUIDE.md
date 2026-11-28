@@ -153,6 +153,20 @@ Read Spec.lean's header first. It lists what the statements do not cover.
   - Why every nd in mode 0? Mode 0 ignores it.
   - Does any of this say something about the C? No (Spec.lean's header, and the README's trust base).
 
+### §7b. Parsing: `ParseCorrect` (PR 4 only)
+
+- **Says.** For 1 ≤ d < 2^64 and any p, `parse d p` is either `none` or a pattern b with b < 2^63, `expField b < 2047`, `0 < mant b` and `rnd64 (d · 10^p) = some (magnitude b)`: a positive, finite, nonzero double, the one nearest d · 10^p, ties to even (D-40).
+- **Proven as** `parse_digits_correct : ParseCorrect parse_digits` (ParseProof.lean), on `uscale_correct_parse` (FastParse.lean).
+- **Example [L].** Evaluated before the proof (D-40):
+  - `parse_digits 1 (-1)` is 0.1's pattern, 0x3FB999999999999A, as Python's `float("1e-1")`;
+  - `parse_digits 9007199254740993 0` is 2^53's pattern: the tie goes to the even significand;
+  - `parse_digits 17976931348623158 292` is DBL_MAX's, and `parse_digits 18446744073709551615 320` is `none`, since it rounds to infinity;
+  - `parse_digits 22250738585072014 (-324)` is `none`: p is outside the table, so Gay's code parses 2^−1022.
+- **Ask.**
+  - What stops a parser that always says `none` from meeting it? Nothing: the statement is about answers only. How often the C answers is measured (parsecheck's bins), not proven.
+  - Why `0 < mant b`? The C declines results that round to 0, so that dtoa.c keeps the sign of zero and its own handling.
+  - Does it say anything about the syntax, `*se` or `errno`? No: those stay Gay's (Spec.lean's header).
+
 ### §8. SpecRef.lean, briefly
 
 Read its header, `mode0_try`, `mode0_search`, `mode2_ref` and `mode3_ref`, and the statements of `mode0_ref_spec`, `mode0Spec_iff`, `rt_seventeen` and `no_tie`. The proofs can wait.
@@ -471,6 +485,9 @@ Answer each without notes before PR 1 goes up.
 | 16 | Which multiply runs on a 32-bit build or MSVC, and how is it tested? | 2.1; ARCHITECTURE.md, "The 64 × 128 multiply"; TESTING.md |
 | 17 | Why does PR 1 have no fallback to Gay's code, while PR 2 keeps one for modes 2 and 3? | 2.11; D-26 |
 | 18 | How is PR 1's uscale.c kept equal to c/uscale.c, which all the tests run? | D-24; `tools/pr1_core.py` |
+| 19 | (PR 4) Where does `_Py_dg_strtod` call the new code, and why after Gay's fast path? What does the C decline, and who handles it? | ARCHITECTURE.md, "Parsing"; D-39; D-40 |
+| 20 | (PR 4) Why does parsing need a check from above that Cox does not state, and why no `2^9 ∣ x`? | FastParse.lean's header; D-18; D-40 |
+| 21 | (PR 4) When ⟨z⟩ is just below 2^55, why do the shifted and unshifted roundings give the same double? | ParseProof.lean, `tail_correct`; D-40 |
 
 ## Found while writing this guide
 

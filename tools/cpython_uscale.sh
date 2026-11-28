@@ -8,7 +8,8 @@
 #
 # build/cpython-uscale is a local git clone of build/cpython (the baseline the
 # harness pins), at the same commit. The script copies the four files below
-# from c/ into its Python/, applies the router patches, configures it plainly
+# from c/ into its Python/ (less PR 4's parsing, tools/strip_parse.py, in
+# every mode but pr4), applies the router patches, configures it plainly
 # once (./configure, as harness/Makefile does for the baseline), runs make,
 # then "make smelly", the check CPython's CI runs on exported symbols.
 # Running it again copies only files that changed and keeps the build, so
@@ -20,6 +21,8 @@
 #        tools/dtoa_router_modes23.patch, PR 2
 #   pr3  as 023, then tools/dtoa_pr3.patch, which removes Gay's digit
 #        generation from dtoa.c: PR 3
+#   pr4  as pr3, then tools/dtoa_strtod.patch, which parses 16 to 19 digits
+#        with uscale in _Py_dg_strtod: PR 4's draft (D-39)
 # Switching re-applies the patches; make then rebuilds dtoa.o and relinks.
 #
 # USCALE_SRC=DIR takes the four files from DIR instead of c/, to try a
@@ -46,9 +49,18 @@ case ${USCALE_MODES:-0} in
 pr3) PATCHES="$ROOT/tools/dtoa_router.patch
               $ROOT/tools/dtoa_router_modes23.patch
               $ROOT/tools/dtoa_pr3.patch" ;;
-*)   echo "cpython_uscale: USCALE_MODES must be 0, 023 or pr3" >&2; exit 2 ;;
+pr4) PATCHES="$ROOT/tools/dtoa_router.patch
+              $ROOT/tools/dtoa_router_modes23.patch
+              $ROOT/tools/dtoa_pr3.patch
+              $ROOT/tools/dtoa_strtod.patch" ;;
+*)   echo "cpython_uscale: USCALE_MODES must be 0, 023, pr3 or pr4" >&2; exit 2 ;;
 esac
 SRC=${USCALE_SRC:-$ROOT/c}
+# PRs 1 to 3 do not carry PR 4's parsing (D-39), so neither do their trees.
+if [ "${USCALE_MODES:-0}" != pr4 ]; then
+    python3 "$ROOT/tools/strip_parse.py" "$ROOT/build/strip/${DST##*/}" "$SRC"
+    SRC=$ROOT/build/strip/${DST##*/}
+fi
 FILES="uscale.c uscale.h uscale_mul.h uscale_pow10.h"
 COMMIT=$(sed -n 's/^CPYTHON_COMMIT[[:space:]]*:=[[:space:]]*//p' \
          "$ROOT/harness/Makefile")

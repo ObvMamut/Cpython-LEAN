@@ -15,6 +15,7 @@ Sizes and schedules are intentions. Adjust them when reality says so.
 | Differential, random bits | All three modes; uniformly random 64-bit patterns; ndigits from 0 to 20, and negative for mode 3 | 10⁹ per mode | `tools/diff_big.sh`, by hand for now: no NAS job exists |
 | Differential, structured | The structured inputs below | about 10⁷ | every commit |
 | Lean versus C | Compiled Lean definitions against the C, on the same inputs | 10⁸ | every commit |
+| Differential, parsing | `uscale_strtod_digits` against `_Py_dg_strtod` (M7): each double's shortest digits, its 16 to 19 digit roundings and their neighbours, halfway points cut to 16 to 19 digits, random decimals ([parsecheck](#files)) | 2.5 × 10⁸ decimals | `make -C harness parse`, every commit; 10⁷ doubles before PR 4 |
 | Fuzzing | A libFuzzer harness comparing new and old, under ASan and UBSan | continuous | a weekly campaign |
 | CPython suite | `./python -m test` on the patched interpreter, watching `test_float`, `test_strtod`, `test_format`, `test_fstring` and `test_json` closely | full suite | before every PR push |
 | Portability | The forced portable multiply, 32-bit and big-endian targets through QEMU, sanitizers, a free-threaded build, MSVC and Apple clang | the core's `--gen` output against x86_64's, not dtoa.c ([Other platforms](#other-platforms)) | `tools/cross_check.sh`, `tools/sanitize_check.sh`, before each PR; MSVC and macOS on every push, `.github/workflows/platforms.yml` |
@@ -66,6 +67,10 @@ USCALE_MODES=023 tools/cpython_uscale.sh fulltest -j16   # modes 0, 2 and 3 rout
 tools/pr1.sh test                                 # PR 1 as sent: the mode 0 cut of c/, its patch, its build and checks
 tools/pr2.sh test                                 # PR 2 as sent, on top of PR 1: the same tree as USCALE_MODES=023
 USCALE_DST=$PWD/build/cpython-pr3 USCALE_MODES=pr3 tools/cpython_uscale.sh fulltest -j8   # PR 3's draft: Gay's digit generation removed
+make -C harness parse                             # M7: uscale_strtod_digits vs _Py_dg_strtod, both multiply paths (2 s)
+make -C harness parse PARSE_ARGS="--count 10000000 --subnormals 1000000"   # the big run (200 s per path)
+USCALE_DST=$PWD/build/cpython-pr4 USCALE_MODES=pr4 tools/cpython_uscale.sh fulltest -j8   # PR 4's draft: parsing, on top of PR 3
+build/cpython-pr4/python -I tests/py_strtod_diff.py > new.txt   # and the same under build/cpython/python, then cmp
 build/cpython/python -I bench/bench_format.py     # timings, one interpreter at a time (bench/compare.py)
 ```
 
@@ -80,14 +85,16 @@ build/cpython/python -I bench/bench_format.py     # timings, one interpreter at 
 | `harness/pycheck.c` | The M0 check, described below. |
 | `tools/tie_cases.py` | An exact rational check of the mode 0 tie rule ([SPEC_01](SPEC.md#spec_01-mode-0)). |
 | `harness/diffcheck.c` | The new C against `_Py_dg_dtoa`, byte for byte, in modes 0, 2 and 3: structured inputs with an ndigits sweep (every `round()` n from −308 to 323, the clamp), boundaries, random patterns, random subnormals, and `--cases` files, each line also negated. A negative return or a malformed result counts as a mismatch. |
-| `tests/lean_twin_check.c`, `tools/LeanTwinDump.lean` | The C against the Lean twins, from `unpack64` to the router, through the Lean interpreter ([D-21](DECISIONS.md#d-21--2026-11-27--the-c-core)). |
+| `tests/lean_twin_check.c`, `tools/LeanTwinDump.lean` | The C against the Lean twins, from `unpack64` to the router and the parser (the `Q` cases), through the Lean interpreter ([D-21](DECISIONS.md#d-21--2026-11-27--the-c-core)). |
+| `harness/parsecheck.c` | M7's differential: `uscale_strtod_digits` against `_Py_dg_strtod` on decimals made from each input double (its shortest digits; its roundings to 16 to 19 digits, ±1 in the last; the halfway point to the next double, cut to 16 to 19 digits, and the cut + 1; a random decimal near it; a random decimal anywhere). An answer must equal Gay's bits. A decline must be one the contract allows: p outside the table, or a result of 0 or infinity. Any other decline fails the run too, since none should happen: four bugs planted in copies of the C were each caught, one of them only through a decline. |
 | `tools/hard_cases.py` | The hardest printing cases for every binade, by exact search. |
 | `tests/mul_test.c` | `c/uscale_mul.h` against a reference built from 16-bit pieces. |
 | `tests/big_test.c` | The exact path's `big_divmod`, Knuth's Algorithm D, against binary long division ([D-30](DECISIONS.md#d-30--2026-11-28--the-exact-path-divides-a-limb-at-a-time)). Random inputs almost never take its add-back step, so one set is built to take it; with that step removed from a copy of the C, the test fails. The other sets are structured limbs and the exact path's own shapes, m · 2^a · 5^b over 2^c · 5^d. |
-| `tests/py_strtod_diff.py` | The bits of `float(s)` for about 900,000 decimal strings (hard cases, exact halfway points written out and nudged, random decimals), written to a file on each interpreter: PR 3 must leave the parser unchanged. |
+| `tests/py_strtod_diff.py` | The bits of `float(s)` for about 500,000 decimal strings by default (hard cases, exact halfway points written out and nudged, random decimals, and since M7 halfway points cut to 16 to 19 digits, which take PR 4's new path), written to a file on each interpreter: PR 3 must leave the parser unchanged, and PR 4 must give the same bits. |
 | `tests/py_format_diff.py` | Python-level output, `repr`, `str`, `e`/`f`/`g`/`%` and `round`, written to a file on each interpreter, for a byte comparison of the baseline with the patched build. |
 | `tools/cpython_uscale.sh` | Builds the pinned CPython with the router patches applied, then runs its tests. `USCALE_DST` and `USCALE_CONFIGURE` keep other configurations in their own trees. |
 | `tools/diff_big.sh` | The long differential run: diffcheck in parallel shards with consecutive seeds, on both multiply paths. |
+| `tools/strip_parse.py` | `c/` less PR 4's parsing: uscale.c's section 13 and its declaration in uscale.h. PRs 1 to 3 come before PR 4, so `cpython_uscale.sh` builds every mode but `pr4` from it, and `pr1_core.py`, `pr2.sh` and CI's patched build start from it. |
 | `tools/pr1_core.py`, `tools/pr1.sh`, `tools/pr2.sh` | PR 1 and PR 2 as they would be sent. The script cuts the mode 0 code out of `c/` and fails if any function it keeps differs from `c/uscale.c`, or if the cut still mentions modes 2 and 3. `pr1.sh test` builds the patch and compares Python-level output with the baseline. `pr2.sh test` checks that PR 1 + PR 2 give exactly the tree `USCALE_MODES=023` builds and tests. |
 
 ### The M0 check
@@ -134,12 +141,12 @@ The C core on other targets, under sanitizers, and in a free-threaded CPython. C
 
 ```sh
 tools/cross_check.sh      # 7 targets x 2 multiply paths: lean_twin_check --gen against x86_64's, and mul_test
-tools/sanitize_check.sh   # lean_twin_check under ASan + UBSan; diffcheck under UBSan, and ASan + UBSan
+tools/sanitize_check.sh   # lean_twin_check under ASan + UBSan; diffcheck and parsecheck under UBSan, and ASan + UBSan
 USCALE_DST=$PWD/build/cpython-ft USCALE_CONFIGURE=--disable-gil USCALE_MODES=023 tools/cpython_uscale.sh test
 build/cpython-ft/python -I -X gil=0 tests/ft_stress.py   # 16 threads format the same floats, against one thread
 ```
 
-- **The method.** `lean_twin_check --gen` writes each case with the core's answer, and needs only libc. The x86_64 output (gcc, `unsigned __int128`) is the reference, and the Lean twins agree with it on every case of the three runs. Every other build must reproduce it byte for byte, with the default multiply and with `USCALE_PORTABLE_MUL`, for three runs: the default, `--count 400000 --seed 7` and `--count 4000000 --seed 11`. Each run covers all fourteen kinds of case.
+- **The method.** `lean_twin_check --gen` writes each case with the core's answer, and needs only libc. The x86_64 output (gcc, `unsigned __int128`) is the reference, and the Lean twins agree with it on every case of the three runs. Every other build must reproduce it byte for byte, with the default multiply and with `USCALE_PORTABLE_MUL`, for three runs: the default, `--count 400000 --seed 7` and `--count 4000000 --seed 11`. Each run covers all fifteen kinds of case.
 - **The targets.** i386 and armhf, 32-bit little endian, where the default is the portable multiply. powerpc, 32-bit big endian. aarch64, 64-bit little endian, with gcc and with Lean's clang. s390x and ppc64, 64-bit big endian.
 - **How.** Nothing is installed on the host. The compilers run in throwaway Debian containers (`docker run --rm`, no privileges): Debian's cross gcc 12 builds static binaries, and the host's `qemu-*` runs them in user mode. i386 is built by the i386 Debian image's own gcc and runs natively. Lean's clang has no s390x or ppc backend, so it builds only the aarch64 one. The host's gcc has no sanitizer runtimes, so the sanitized builds run in debian:trixie, whose gcc 14 and glibc 2.41 match the host's, so the pinned static libpython links.
 - **Not covered locally.** MSVC and macOS: only CI reaches them (below). dtoa.c itself on the QEMU targets: diffcheck needs a libpython for the target, so there only the core runs, against x86_64's answers.
@@ -174,7 +181,7 @@ CBMC proves properties of a few leaf functions for every input ([D-38](DECISIONS
 - Time `repr(x)`, `f"{x:.4f}"` and `round(x, 2)`, before and after.
 - Run on x86-64, and on ARM if a machine can be borrowed.
 - Report code size, in lines of C and in object file bytes, against dtoa.c's 2,855 lines at the baseline (recounted in M0).
-- Lead the writeup with formatting, since parsing stays unchanged.
+- Lead the writeup with formatting. Parsing changes only in PR 4's draft (M7), and `bench_format.py`'s `float(repr)` row times it: `float(s)` on the strings `repr(x)` writes.
 - **The core alone** (`bench/core_bench.c`, M6, D-28). `bench_format.py` times whole Python operations, where the digit code is a part of the cost, and a change of a few percent in it is lost in the noise. `make -C harness bench` builds four drivers. All four use the same four classes, 10,000 inputs each, with zero left out, and give the minimum over 15 rounds, in ns per call:
   - `core_bench` and `core_bench_portable` call `uscale_dtoa_short` and `uscale_dtoa_fixed` directly, compiled with CPython's release flags;
   - `core_bench_dtoa` calls `_Py_dg_dtoa` of the baseline;

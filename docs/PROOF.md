@@ -27,6 +27,12 @@ $$d = \operatorname{round}_{\text{even}}\left(x \cdot 10^{\,n - 1 - j}\right), \
 
 A carry to 10^n renormalizes the result.
 
+**Parsing** (PR 4's draft, M7), on a decimal d · 10^p with 1 ≤ d < 2^64, either declines or returns the pattern of the positive finite double
+
+$$\operatorname{rnd}_{64}(d \cdot 10^{p})$$
+
+It says nothing about how often it declines: `_Py_dg_strtod`'s own code handles those inputs.
+
 In `Spec.lean`:
 
 | Prose | Lean |
@@ -35,7 +41,7 @@ In `Spec.lean`:
 | shortest, closest, ties to even | `IsShortest v d k` |
 | fixed printing at a decimal place | `roundAt v k`, with `sigPlace` for the n-th significant digit |
 | dtoa's output and its contract per mode | `DtoaOut`, `Mode0Spec`, `Mode2Spec`, `Mode3Spec` |
-| the statements to prove | `ShortCorrect`, `FixedCorrect`, `DtoaMode0Correct`, `DtoaMode2Correct`, `DtoaMode3Correct` |
+| the statements to prove | `ShortCorrect`, `FixedCorrect`, `DtoaMode0Correct`, `DtoaMode2Correct`, `DtoaMode3Correct`, `ParseCorrect` |
 
 ## Writing Spec.lean
 
@@ -76,6 +82,8 @@ The estimates are in evenings of about 3 hours. They are guesses until M1 calibr
 | `pow10_entry_eq`, `packShift_range`, `fixRead_eq` | none (the packed table, D-27) | a kernel check of all 650 entries, p ∈ [−308, 341] (D-31), plus a general lemma for the packed read | (not planned) | M5; kernel about 25 s | proven 28 Nov 2026 (PackedTable.lean): the C's rebuild of an entry, word by word, gives {pmHi p, pmLo p}, and every shift count is in [0, 63] |
 | `scale_correct_print`, `scale_correct_parse` | Theorem 1: Scale is correct for \|p\| ≤ 400 | combines the rows above | (in M2) | M2 | proven 27 Nov 2026 |
 | `uscale_correct`, `uscale_correct_of_shiftOk` | the optimized uscale ("has the same effect") | deductive, plus the kernel check `checkFast` | (not planned) | M3 | proven 27 Nov 2026. Needs an upper bound that Theorem 1 does not give (D-18). FastRange.lean checks the p and s range for every e |
+| `uscale_correct_parse`, `uscale_correct_parse_of_range` | the optimized uscale on parsing inputs (Cox's `Parse`) | deductive, plus the kernel check `checkParseHiAll_true` | (not planned) | M7; kernel about 10 s | proven 28 Nov 2026 (FastParse.lean): exact for every 64-bit x ≥ 2^63, \|p\| ≤ 400 and shift 8 to 63, without the `2^9 ∣ x` that printing needs. The lower margin is M2's `checkAll_parse`; the upper margin, which Cox does not state, is the new check of all 746 large entries |
+| `parse_digits_correct : ParseCorrect parse_digits` | Cox's `Parse`, prose only | deductive | (not planned) | M7; about 10 min of agent time | proven 28 Nov 2026 (ParseProof.lean): the word-level twin of `uscale_strtod_digits`, whenever it answers, returns the pattern of rnd₆₄(d · 10^p). Three cases on the extra shift, one of them the tie just below 2^53, where a smaller quantum rounds up to the larger binade |
 | `short_correct : ShortCorrect short_digits` | Cox's prose argument only | a new proof, the novel part | 10 to 15 | M3; about 2 h of agent time | proven 27 Nov 2026. `short_q_unpack_correct` proves Short over `uscaleQ` (ShortCore.lean, Short.lean); `short_digits_eq` (TwinsProof.lean) joins the word-level twin to it |
 | `fixed_correct : FixedCorrect fixed_width` | prose in Cox | deductive | 5 | M3, with uscale exact | proven 27 Nov 2026: `fixed_correct_q` over `uscaleQ`, then `fixed_width_eq` for the word-level twin |
 | `exact_path_correct` | none | close to the definition; includes the size bound in [ARCHITECTURE.md](ARCHITECTURE.md#the-three-paths) | 2 | M3 | proven 27 Nov 2026, with `exact_calls_fit` (every exact rounding fits in 2560 bits) and `decimal_exponent_eq` (the exact j) |
@@ -170,13 +178,15 @@ The 128-bit table of rounded-up powers of ten is defined in Lean. The large powe
 - `uscale_eq_of_inner`: Cox's carry argument, with a fixed 64-bit bottom.
 - The bands are excluded for 28 ≤ |p| ≤ 400 by `checkFast`, a kernel check, and for |p| ≤ 27 by `lowR_spacing`. `checkFast` is new: Theorem 1's middle ≠ 1 does not cover the upper band (D-18).
 
+`uscale_correct_parse` (FastParse.lean) is the same theorem for the parser's inputs (M7): x is any value in [2^63, 2^64), with no divisibility, and the shift is 8 to 63. The bands are excluded for 28 ≤ |p| ≤ 400 by margins of 2^65 on c · x mod 2^137, from below by M2's `checkAll_parse` and from above by the new `checkParseHiAll_true`, and for |p| ≤ 27 by the same `uscale_correct_small`. `parse_digits_correct` (ParseProof.lean) builds the parser on it.
+
 ## Trust base
 
 - `#print axioms` on every main theorem may show only `propext`, `Classical.choice` and `Quot.sound`.
   - If the `native_decide` route is approved, it may also show whatever axiom `native_decide` adds on the pinned toolchain, such as `Lean.ofReduceBool`. Read the names from `#print axioms` on that toolchain; don't assume them.
 - No `sorry` remains in finished theorems.
 - CI is planned to check both. Until it exists, `tools/check.sh` checks them by hand. It builds `lean/`, prints the axioms of every theorem listed in `tools/Axioms.lean`, scans `lean/Uscale` for `sorry`, `admit`, `axiom` and `native_decide` outside comments, and regenerates the header.
-- The two kernel checks, `checkAll_print` and `checkAll_parse`, depend only on `propext`. `native_decide` is not used anywhere.
+- The kernel checks (`checkAll_print`, `checkAll_parse`, `checkFastAll_true`, `checkParseHiAll_true` and the others named in the theorem map) run under `decide +kernel`. `native_decide` is not used anywhere.
 - The CBMC checks of D-38 are outside Lean. They trust CBMC 6.11.0, its C front end and CaDiCaL 3.0.0, and prove properties of the C, not theorems here.
 
 The toolchain is Lean v4.36.0 with Mathlib v4.36.0 (D-13).

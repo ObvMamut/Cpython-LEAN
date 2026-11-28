@@ -15,7 +15,10 @@
 #                               the plain host build's (plain/)
 #   ubsan/diffcheck{,_portable} and asan-ubsan/diffcheck{,_portable}: no
 #                               mismatch against _Py_dg_dtoa
-# -fno-sanitize-recover=all makes any report fatal. diffcheck runs without
+#   ubsan/parsecheck and asan-ubsan/parsecheck, --count 1000000
+#                               --subnormals 100000: no mismatch against
+#                               _Py_dg_strtod (D-39)
+# -fno-sanitize-recover=all makes any report fatal. The checks run without
 # LeakSanitizer: it starts and stops a whole interpreter, which keeps memory
 # at exit by design. Test code: no Lean twin.
 set -eu
@@ -40,9 +43,10 @@ _inside)            # in the container, as the calling user
     make -s -C harness OUT="$S/asan-ubsan" \
         CFLAGS="$SAN -fsanitize=undefined,address" \
         "$S/asan-ubsan/lean_twin_check" "$S/asan-ubsan/diffcheck" \
-        "$S/asan-ubsan/diffcheck_portable"
+        "$S/asan-ubsan/diffcheck_portable" "$S/asan-ubsan/parsecheck"
     make -s -C harness OUT="$S/ubsan" CFLAGS="$SAN -fsanitize=undefined" \
-        "$S/ubsan/diffcheck" "$S/ubsan/diffcheck_portable"
+        "$S/ubsan/diffcheck" "$S/ubsan/diffcheck_portable" \
+        "$S/ubsan/parsecheck"
     echo "== $(gcc --version | head -n 1)"
     export UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1
     for a in $ARGSETS; do
@@ -59,11 +63,20 @@ _inside)            # in the container, as the calling user
         ASAN_OPTIONS=detect_leaks=0 "$S/$b" "$@" > "$log" 2>&1 &
         pids="$pids $!:$b"
     done
+    for b in ubsan/parsecheck asan-ubsan/parsecheck; do
+        log=$S/$(echo "$b" | tr / .).log
+        ASAN_OPTIONS=detect_leaks=0 "$S/$b" --count 1000000 \
+            --subnormals 100000 > "$log" 2>&1 &
+        pids="$pids $!:$b"
+    done
     for p in $pids; do
         st=0
         wait "${p%%:*}" || st=$?
         log=$S/$(echo "${p#*:}" | tr / .).log
-        echo "== ${p#*:} $*: exit status $st, last lines of $log"
+        case ${p#*:} in
+        *parsecheck) echo "== ${p#*:}: exit status $st, last lines of $log" ;;
+        *) echo "== ${p#*:} $*: exit status $st, last lines of $log" ;;
+        esac
         tail -n 8 "$log"
     done
     exit 0
@@ -91,5 +104,5 @@ docker run --rm --platform linux/amd64 -v "$ROOT:$ROOT" -w "$ROOT" \
     "$(id -u):$(id -g)" "$@" | tee "$S/report.txt"
 # Passed only if every run reported, and each one passed.
 [ "$(grep -c ': identical$' "$S/report.txt")" = 4 ] &&
-    [ "$(grep -c 'exit status 0,' "$S/report.txt")" = 4 ] &&
+    [ "$(grep -c 'exit status 0,' "$S/report.txt")" = 6 ] &&
     echo "sanitize_check: OK" || { echo "sanitize_check: FAIL"; exit 1; }

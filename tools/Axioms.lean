@@ -79,3 +79,6 @@ open Uscale
 #print axioms CoreModel.isShortest_model_ofScientific
 #print axioms CoreModel.roundsTo_div_num_den
 #print axioms CoreModel.model_mul_roundsTo
+#print axioms uscale_correct_parse
+#print axioms uscale_correct_parse_of_range
+#print axioms parse_digits_correct

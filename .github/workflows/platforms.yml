@@ -248,9 +248,18 @@ jobs:
       - name: The patched copy, as tools/cpython_uscale.sh makes it (USCALE_MODES=023)
         # git apply turns the patches' LF hunks into the CRLF endings that
         # CPython's .gitattributes gives the PCbuild files.
+        # c/ less PR 4's parsing, as for every mode but pr4 (tools/strip_parse.py),
+        # with the runner's own Python: the patched build does not exist yet.
         run: |
+          for p in python3 python; do
+              if "$p" -c 'import sys; assert sys.version_info >= (3, 8)' 2>/dev/null; then
+                  py=$p
+                  break
+              fi
+          done
+          "$py" tools/strip_parse.py build/core-023
           for f in uscale.c uscale.h uscale_mul.h uscale_pow10.h; do
-              cp "c/$f" build/cpython-patched/Python/
+              cp "build/core-023/$f" build/cpython-patched/Python/
           done
           (cd build/cpython-patched &&
            git apply ../../tools/dtoa_router.patch &&

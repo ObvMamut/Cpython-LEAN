@@ -5,9 +5,9 @@
 #   tools/pr2.sh test        the patch, then check it
 #
 # patch: tools/pr1.sh patch leaves PR 1's state in build/pr1/tree. PR 2
-# replaces PR 1's cut core with the whole of c/ (modes 0, 2 and 3), applies
-# tools/dtoa_router_modes23.patch and adds a NEWS entry. build/pr2/pr2.patch
-# is the change from PR 1's state to that.
+# replaces PR 1's cut core with c/ less PR 4's parsing (modes 0, 2 and 3;
+# tools/strip_parse.py), applies tools/dtoa_router_modes23.patch and adds a
+# NEWS entry. build/pr2/pr2.patch is the change from PR 1's state to that.
 #
 # test: applies pr1.patch and then pr2.patch to a fresh checkout of the
 # baseline, and checks that the result is the tree that
@@ -37,8 +37,9 @@ make_patch() {
     mkdir -p "$OUT"
     "$ROOT/tools/pr1.sh" patch > "$OUT/pr1.log"
     pr1_tree=$(git -C "$TREE" write-tree)
+    python3 "$ROOT/tools/strip_parse.py" "$OUT/core"
     for f in $FILES; do
-        cp "$ROOT/c/$f" "$TREE/Python/$f"
+        cp "$OUT/core/$f" "$TREE/Python/$f"
     done
     git -C "$TREE" apply "$ROOT/tools/dtoa_router_modes23.patch"
     cat > "$TREE/$NEWS" <<'EOF'
@@ -81,8 +82,8 @@ run_test() {
             die "Python/$f differs from build/cpython-uscale's"
     done
     for f in $FILES; do
-        cmp -s "$fresh/Python/$f" "$ROOT/c/$f" ||
-            die "Python/$f is not c/$f"
+        cmp -s "$fresh/Python/$f" "$OUT/core/$f" ||
+            die "Python/$f is not c/$f less the parsing (tools/strip_parse.py)"
     done
     rm -rf "$fresh"
     echo "pr2: PR 1 + PR 2 are exactly the tree built and tested in" \

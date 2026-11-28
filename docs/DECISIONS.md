@@ -691,6 +691,41 @@ The last stretch item. D-01 left parsing out because "gains on short inputs are 
   - **PR 4**, after PR 3.
 - **The budget.** If `uscale_correct_parse` resists about a day, M7 stops and is recorded under Stuck. Rule 5 asks for a write-up after an hour on any single proof.
 
+### D-40 · 2026-11-28 · M7 done: parsing proven, routed and measured
+
+M7 as D-39 planned it, with the departures listed below. PR 4's draft is [PR4_DRAFT.md](PR4_DRAFT.md).
+- **The Lean.**
+  - **`uscale_correct_parse`** (FastParse.lean): the fast `uscale` is exact for every x in [2^63, 2^64), |p| ≤ 400 and shift 8 to 63, with no `2^9 ∣ x`. For 28 ≤ |p| ≤ 400 the two bad bands of `Inner` are excluded by margins of 2^65 on c · x mod 2^137:
+    - from below by M2's `checkAll_parse`;
+    - from above by a new kernel check, `checkParseHiAll_true`, on all 746 large entries (about 10 s, fuel 300 sufficed).
+
+    It is the same gap as D-18's: Cox's check bounds the middle from below only, which the unoptimized uscale needs, and the optimized fix-up needs both. For |p| ≤ 27, `uscale_correct_small` holds as it is. A subagent wrote it, in about 6 minutes, from a brief with this route; Claude read the file.
+  - **`parse_digits`** (Parse.lean), the word-level twin of the C, and **`parse_digits_correct : ParseCorrect parse_digits`** (ParseProof.lean), by a second subagent in about 10 minutes, on a route Claude wrote down first: the extra shift splits into three cases. The third is the tie just below 2^53, where the smaller quantum rounds up into the next binade and gives the same double as the shifted value.
+  - **`ParseCorrect`** in Spec.lean (rule 1, Claude's draft). For 1 ≤ d < 2^64, `parse d p` is `none`, or the pattern b of a positive finite double, with b < 2^63, `expField b < 2047`, `0 < mant b` and `rnd64 (d · 10^p) = some (magnitude b)`. It says that an answer is right, not how often there is one. Before the proofs, it was evaluated on 22 decimals against Python's `float`. Among them were the subnormal boundary, the largest double and the midpoint above it, 2^53 + 1, `1e23`, 2^64 − 1, and values that round to 0 and to infinity. `rnd64` of the exact value gave Python's bits on all 22. `parse_digits` answered 15, each with Python's bits and the conclusion true, and declined the other 7: p outside the table, or infinity.
+  - `tools/check.sh`: 75 theorems, axioms within `propext`, `Classical.choice` and `Quot.sound`.
+- **The C.** `uscale_strtod_digits(uint64_t d, int p, uint64_t *bits)`, section 13 of `c/uscale.c`, with its twin comment. `tools/dtoa_strtod.patch` routes `_Py_dg_strtod` to it after the fast path, for nd ≤ 19. `USCALE_MODES=pr4` builds PRs 1 to 3 plus it.
+- **Departures from D-39.**
+  - **The name.** `uscale_strtod_digits`, not `uscale_strtod`: it takes digits and an exponent, not a string.
+  - **The declines.** s ≥ 8 always holds, since the exponent is at most 53 − bits(d) − lp, so only s > 63 is tested. That means a value below 2^−1076, which rounds to 0. The C also declines if the significand still rounds to 2^53 after the shift. That would need 10^p within about 2^−53 below a power of two times 2^lp, and no p in the table comes close. The decline costs nothing, and the proof does not need it ruled out, since it is about answers only. parsecheck has never seen it.
+  - **Which inputs.** The router takes every input of at most 19 digits that the fast path misses, not only those with 16 to 19 digits: `1e100` and `1.5e-300` too. That is where scientific values gain.
+- **Keeping PRs 1 to 3 as they were.** `c/` holds the final state, PR 4 included. `tools/strip_parse.py` removes section 13 and the declaration, and fails on a core that has only some of them. `cpython_uscale.sh` builds every mode but `pr4` from its output, and so do `pr2.sh`, `pr1_core.py` and CI's patched build. The stripped files are byte-identical to the committed `c/`, PR 1's patch is byte-identical to before, PR 2's is unchanged, and the 023 and pr3 trees needed no recopy. One small tool rather than a second copy of the core (rule 6). CI's patched build (platforms.yml) now runs it with the runner's own Python. That change has not run yet, since nothing is pushed.
+- **Tests.**
+  - **Twins:** a `Q` kind, 10,936 cases in the default run, all equal, 1,896 of them declines. `tests/gen_reference.sha256` is regenerated, since the run writes new cases, as its header allows. With the `Q` lines taken out, the three runs hash exactly as before.
+  - **`harness/parsecheck.c`**, against `_Py_dg_strtod`. Its inputs and bins are in TESTING.md. A decline that is neither "outside the table" nor "0 or infinity" fails the run. With 10^7 random and 10^6 subnormal doubles, seed 3000: 223,754,638 answers matched, on each multiply, in 200 s per path.
+  - **Mutants.** Four bugs were planted in copies of the C, and all four failed the run:
+    - the shift threshold one too high: 0 mismatches, but 57 declines on exact ties, caught only because such declines fail;
+    - the sticky bit dropped: 43,919 mismatches;
+    - the subnormal cap at 1073: 6;
+    - rounding half up: 456.
+  - **`py_strtod_diff.py`** gained halfway points cut to 16 to 19 digits, appended after the old classes, so the old lines are unchanged. The baseline and pr4 printed the same 500,079 lines.
+  - **CPython:** the float subset passed, 15/15, and the full suite with `USCALE_MODES=pr4` gave "Result: SUCCESS", 463 test files OK, 52,811 tests.
+  - **Other targets:** `cross_check.sh` reproduced the new reference on all 48 runs. `sanitize_check.sh` now also runs parsecheck under UBSan and ASan + UBSan.
+- **Measured** (PR4_DRAFT.md has the tables).
+  - **Instructions:** `float(s)` on `repr` of random doubles takes 4,457 → 1,853 instructions; integers 1,867 → 1,338, scientific 780 → 612, financial 630 → 632.
+  - **Wall time**, `bench_format.py`'s new `float(repr)` row: 292.7 → 98.5 ns (2.99×), integers and scientific 1.29×, financial unchanged. `round(x, 2)` on integers is 1.17× faster than in PR 3, since it parses its own output.
+  - **Size:** `dtoa.o` + `uscale.o` grows by 384 bytes over PR 3, from 27,893 to 28,277. `uscale_strtod_digits` is 539 bytes, and `_Py_dg_strtod` shrank by 236.
+- **What it means.** Proven: Cox's Parse over integers and rationals, for every input it answers. Not proven: that the C implements the twin, and the router in `dtoa.c`. Those are tied by structure, the twin check, parsecheck, the CPython suite and `py_strtod_diff`. CI does not build PR 4: the router has not met MSVC, 32-bit or big-endian targets. The function itself has, through the `Q` cases.
+
 ## Open
 
 | Question | Decide in |

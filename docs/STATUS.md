@@ -4,6 +4,29 @@ Update this at the end of every session ([CLAUDE.md](../CLAUDE.md#how-a-session-
 
 ## Now
 
+**M7, parsing, is done** (28 Nov 2026, [D-39](DECISIONS.md#d-39--2026-11-28--m7-parsing-for-16-to-19-digits-only), [D-40](DECISIONS.md#d-40--2026-11-28--m7-done-parsing-proven-routed-and-measured)). `_Py_dg_strtod` gets a router after Gay's fast path. An input with at most 19 significant digits goes to `uscale_strtod_digits` (`c/uscale.c`, section 13), Cox's `Parse`. It answers with the correctly rounded double, or declines: a result of 0 or infinity, or a power of ten outside the table. On a decline, Gay's code runs as before. PR 4's draft is [PR4_DRAFT.md](PR4_DRAFT.md); `USCALE_MODES=pr4` builds it.
+- **Proven:** `uscale_correct_parse` (FastParse.lean, with a new 746-entry kernel check from above) and `parse_digits_correct : ParseCorrect parse_digits` (ParseProof.lean). `ParseCorrect` is new in Spec.lean, Claude's draft, checked first on 22 decimals against Python.
+- **Faster:** `float(repr(x))` of random doubles 292.7 → 98.5 ns (2.99×); integers and scientific values 1.29×; financial values unchanged, on Gay's fast path. Instructions per `float(s)`: 4,457 → 1,853 on random doubles.
+- **Size:** after PR 4, `dtoa.o` + `uscale.o` is 28,277 bytes, 384 more than PR 3.
+- **PRs 1 to 3 are unchanged.** `tools/strip_parse.py` takes PR 4's code out of `c/` for them. PR 1's patch is byte-identical, PR 2's unchanged.
+- Output seen:
+
+```
+check.sh     ok: 75 theorems, axioms within propext, Classical.choice, Quot.sound; all checks passed
+twins        "lean_twin_check: OK", 150,984 cases; Q 10,936, 0 mismatches
+parsecheck   10^7 random + 10^6 subnormal doubles: "OK, all 223754638 answers matched, of 253370023
+             decimals, and no other declines", both multiplies; 4 planted bugs each fail the run
+CPython      pr4 float subset 15/15; pr4 full suite, twice: "463 tests OK ... run=52,811 ... Result: SUCCESS"
+py_strtod    baseline and pr4: 500,079 lines identical (cmp)
+PRs          pr1.sh patch byte-identical to HEAD's; pr2.sh test: "PR 1 + PR 2 are exactly the tree built
+             and tested in build/cpython-uscale"
+cross        48 of 48 runs identical, new reference (tests/gen_reference.sha256, Q lines added)
+sanitize     ASan + UBSan --gen up to 20M identical; diffcheck "OK, all 47751282 calls matched" x4; parsecheck
+             under UBSan and ASan + UBSan "OK, all 22789480 answers matched"; sanitize_check: OK
+clang 23     -Weverything: nothing in section 13; one more -Wreserved-identifier, the _Py_ name
+```
+- Committed on `autonomous`, not pushed.
+
 **CBMC, a stretch item** (28 Nov 2026, [D-38](DECISIONS.md#d-38--2026-11-28--cbmc-proves-the-cs-leaf-functions-for-every-input)). CBMC proves, for every input, that some leaf functions of the C meet their Lean statements. They are the portable multiply (with `Uscale.mul64_split`), the bit fields, `unpack64`, `bit_length64` and `floor_div_pow2`; `digit_string` is proven memory-safe. On the code they reach, the checks also exclude out-of-bounds accesses, overflow and bad shifts. The printers' own logic is beyond CBMC: three checks of it ran past 30 minutes.
 - Output seen: `tools/cbmc_check.sh`: "control: fails, as it must"; six checks, 178 properties, "cbmc_check: OK, every property holds for every input". `check.sh`: 72 theorems, axioms within the three. Twins OK on 140,048 cases. CPython, modes 0, 2 and 3, and PR 3: SUCCESS. `pr1.sh test` and `pr2.sh test` OK.
 - Committed on `autonomous`, not pushed.
@@ -262,9 +285,10 @@ The one remaining warning is Lake's advice to add `module` to files that import 
 ## Next
 
 1. **Claude.**
-   - M7, parsing for 16 to 19 digits (D-39): first `uscale_correct_parse`, then the twin and its theorem, then the C and its differential.
+   - Nothing planned is left: M7 was the last stretch item. Open threads, if the owner wants them: CI does not build PR 4's tree (its router has not met MSVC); extending the table below −308 would let 17-digit values under 1e−292 take the new path; and a PGO+LTO measurement of PR 4.
 2. **The owner, whenever there is time.** None of this blocks Claude.
-   - Review `main` before anything goes upstream. Start with the statements in `Spec.lean`, then the departures from Cox in PROOF.md and D-18's finding. M6's new proofs are Digits.lean (D-32) and TrimWord.lean (D-37); Spec.lean is unchanged by M6.
+   - Review `main` before anything goes upstream. Start with the statements in `Spec.lean`, then the departures from Cox in PROOF.md and D-18's finding. M6's new proofs are Digits.lean (D-32) and TrimWord.lean (D-37). M7 adds `ParseCorrect` to Spec.lean (REVIEW_GUIDE §7b) and FastParse.lean, Parse.lean and ParseProof.lean.
+   - Decide whether PR 4 is wanted upstream, and when: it needs only PR 1's file (PR4_DRAFT.md, "Order").
    - Two of M6's calls are yours to revisit: `cold` on the whole exact path would meet the size goal for about 70% on long fixed outputs (D-36), and a fixed clock for benchmarks would remove D-35's cause.
    - Choose a licence for the repository (DECISIONS, Open).
    - Edit and make the discussion post (`docs/DISCUSSION_DRAFT.md`). Its figures need a rerun at the commit being posted.
@@ -299,3 +323,4 @@ Nothing. Under rule 5, when a proof stalls for about an hour, write the obstacle
 - 2026-11-28: M6 done. No row slower than at its start; `repr` 2.0 to 7.0 times dtoa.c's speed; PR 3 910 bytes over today's `dtoa.o`; `diff_big` at 10^9 on the final code.
 - 2026-11-28: at the owner's request, `efficiency` merged into `autonomous` and pushed; PR #1 merges it into `main`.
 - 2026-11-28: PR #1 merged into `main` at the owner's request, after green CI (24 jobs). CBMC proves the C's leaf functions for every input (D-38).
+- 2026-11-28: M7 done (D-40). Parsing for up to 19 digits proven (`parse_digits_correct`) and routed in PR 4's draft; `float(repr(x))` 2.99× faster on random doubles; 223,754,638 answers identical to `_Py_dg_strtod`.

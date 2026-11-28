@@ -8,6 +8,7 @@
 #define USCALE_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 /* The 17 significant digits that are enough for any binary64, and a NUL.
  * Proven for the router twin: Uscale.dtoa_mode0_digits_length, at most 17
@@ -31,6 +32,7 @@
  * runs Tools/build/smelly.py ("make smelly") over the static library. */
 #define uscale_dtoa_short _Py_uscale_dtoa_short
 #define uscale_dtoa_fixed _Py_uscale_dtoa_fixed
+#define uscale_strtod_digits _Py_uscale_strtod_digits
 
 /* Mode 0. Writes the shortest round-trip decimal digits of the positive,
  * finite, nonzero double x into buf (at least USCALE_SHORT_BUFSIZE bytes),
@@ -60,5 +62,12 @@ int uscale_dtoa_short(double x, char *buf, int *decpt);
  * Uscale.mode3_fast_exact_fits (lean/Uscale/Mode3Fast.lean) in mode 3. */
 int uscale_dtoa_fixed(double x, int mode, int ndigits, char *buf,
                       size_t bufsize, int *decpt);
+
+/* Parsing, for _Py_dg_strtod: d * 10^p for 1 <= d < 2^64. Returns 0 and
+ * sets *bits to the binary64 pattern of the double nearest d * 10^p, ties
+ * to even, positive and finite; or returns -1 and leaves *bits alone, for
+ * the caller's own code to handle: p outside the table, results that round
+ * to 0 or to infinity, and results far below the subnormals. */
+int uscale_strtod_digits(uint64_t d, int p, uint64_t *bits);
 
 #endif /* USCALE_H */

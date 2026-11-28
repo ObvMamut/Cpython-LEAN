@@ -11,11 +11,12 @@ flowchart LR
   R{"_Py_dg_dtoa<br/>router"} -->|"mode 0"| SH["Short"]
   R -->|"mode 2, n ≤ 18<br/>mode 3, shift in range"| FW["FixedWidth"]
   R -->|"mode 2, n > 18<br/>mode 3, otherwise"| EX["Exact"]
-  S["_Py_dg_strtod<br/>Gay's code, unchanged"]
+  S{"_Py_dg_strtod<br/>Gay's syntax and fast path"} -->|"≤ 19 digits (PR 4)"| PA["Parse"]
+  S -->|"otherwise, or Parse declines"| G["Gay's big-integer code"]
 ```
 
-The replacement produces only the digit string, decpt and sign ([SPEC.md](SPEC.md)). Everything else stays as it is:
-- `_Py_dg_strtod`;
+The printers produce only the digit string, decpt and sign ([SPEC.md](SPEC.md)). PR 4's draft adds one router inside `_Py_dg_strtod` (see [Parsing](#parsing)). Everything else stays as it is:
+- the rest of `_Py_dg_strtod`;
 - `_PyDtoa_Init` and `_PyDtoa_Fini`;
 - `struct _dtoa_state` and its per-interpreter pools;
 - `pystrtod.c` and `floatobject.c`.
@@ -61,6 +62,21 @@ j is computed exactly by `decimal_exponent`: one big-integer comparison with a p
 - After the clamp, the largest integer is m × 5^1074 < 2^2547, for the smallest subnormals at 1074 places.
 - A fixed buffer of 2,560 bits is therefore enough: 80 limbs of 32 bits, plus one for intermediates (D-21). The exact path needs no heap either.
 - The clamp and the bound belong inside `exact_path_correct` ([PROOF.md](PROOF.md#theorem-map)).
+
+## Parsing
+
+PR 4's draft (M7, [D-39](DECISIONS.md#d-39--2026-11-28--m7-parsing-for-16-to-19-digits-only)). `tools/dtoa_strtod.patch` adds a router to `_Py_dg_strtod`, after Gay has read the syntax and tried his floating-point fast path. At that point dtoa.c has the nd significant digits, without leading or trailing zeros, and an exponent e such that the input is ±(those digits) · 10^e.
+- **nd ≤ 19.** The digits form an integer d < 10^19 < 2^64. `uscale_strtod_digits(d, e, &bits)` computes Cox's `Parse`:
+  - b = bits(d), lp = ⌊log₂ 10^e⌋, and a binary exponent that puts z = d · 2^exp · 10^e in [2^52, 2^54), or 1074 for a subnormal;
+  - one `uscale` call gives ⟨z⟩ exactly (`uscale_correct_parse`: any 64-bit x, shift 8 to 63);
+  - if ⟨z⟩ rounds to 2^53 or more, one more bit goes, then the significand is rounded, ties to even, and packed.
+  
+  It declines when e is outside the table's [−308, 341], or when the result rounds to 0 or to infinity. Gay's code then runs as before, with its `errno` and its signs of zero. When it answers, `_Py_dg_strtod` returns the double with the sign applied.
+- **nd ≥ 20**, and every decline: Gay's big-integer correction, unchanged.
+
+Gay's fast path stays first, because it is faster than an integer multiply for its inputs (at most 15 digits times 10^k for |k| ≤ 22: one exact double operation). So the router takes every input of at most 19 digits that the fast path misses: `repr`'s 16 and 17 digits above all, and short inputs with large exponents such as `1e100`.
+
+The table is D-31's, unchanged. Inputs written with 17 digits below about 10^−292 have e < −308 and stay with Gay's code.
 
 ## Result buffer
 
@@ -125,6 +141,8 @@ Three mechanisms tie the C to the Lean definitions. **None of them is a proof**,
 - the portable multiply's carries, with `Uscale.mul64_split` for the algebra;
 - the bit fields, `unpack64`, `bit_length64` and `floor_div_pow2`;
 - `digit_string`'s memory safety.
+
+`uscale_strtod_digits` is not among them. Its twin `Uscale.parse_digits` is checked like the others, by `make -C harness twins` (the `Q` cases), and the C against `_Py_dg_strtod` by `make -C harness parse`.
 
 Unlike the three mechanisms above, this one is a proof, though of narrow claims and as CBMC reads C. The printers themselves are beyond it: a whole 64-bit multiply, a divisibility test or a value built from divisions by 100 each ran past 30 minutes.
 
