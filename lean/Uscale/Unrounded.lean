@@ -15,7 +15,7 @@ def unrounded (z : ℚ) : ℤ :=
   2 * ⌊2 * z⌋ + if (⌊2 * z⌋ : ℚ) = 2 * z then 0 else 1
 
 /-- uscale(x, e, p) = ⟨x · 2^e · 10^p⟩, by its definition with exact rationals.
-The fast C `uscale` will get its own Lean twin, `Uscale.uscale`, in M2. -/
+The fast C `uscale` has its own Lean twin, `Uscale.uscale` (Fast.lean). -/
 def uscaleQ (x : ℕ) (e p : ℤ) : ℤ :=
   unrounded ((x : ℚ) * 2 ^ e * 10 ^ p)
 
