@@ -21,6 +21,7 @@ import Uscale.Mode3Fast
 import Uscale.ShortCore
 import Uscale.Short
 import Uscale.FastTable
+import Uscale.PackedTable
 import Uscale.Fast
 import Uscale.FastRange
 import Uscale.Twins

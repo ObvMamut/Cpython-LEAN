@@ -39,6 +39,8 @@ open Uscale
 #print axioms short_shiftOk_skewed
 #print axioms short_shiftOk_subnormal
 #print axioms pmHi_lt
+#print axioms pow10_entry_eq
+#print axioms packShift_range
 #print axioms short_digits_eq
 #print axioms short_correct
 #print axioms fixed_width_eq
