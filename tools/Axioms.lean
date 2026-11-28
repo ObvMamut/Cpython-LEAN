@@ -64,6 +64,8 @@ open Uscale
 #print axioms dtoa_mode3_digits_length
 #print axioms roundAt_digits_lt
 #print axioms dtoa_decpt_lt
+#print axioms digit_string_eq
+#print axioms digit_string_length_le
 #print axioms CoreModel.unpack_eq_ourUnpacked
 #print axioms CoreModel.coreValue_unpack
 #print axioms CoreModel.model_ofScientific_eq_rnd64

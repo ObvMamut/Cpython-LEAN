@@ -285,10 +285,13 @@ Keep two things from `uscale.c`'s header in mind. The twins compute on ℕ and �
 
 ### 2.7 `digit_string(d, buf)`, `dtoa_digits(r, buf, &decpt)`
 
-**`digit_string`**: the decimal digits of d, NUL-terminated. It returns how many there are.
-- Twin: `Uscale.digitString`, from Spec.lean itself. No theorem is needed.
-- [H]: 1230 gives "1230" and 4; 0 gives "" and 0.
-- Easy to get wrong: the buffer needs ndigits d + 1 bytes, for the NUL. d = 0 gives "", which Short never returns.
+**`digit_string`**: the decimal digits of d, NUL-terminated. It returns how many there are. It writes them two per division by 100, from the end of a local 20-byte array, then copies them ([D-32](DECISIONS.md#d-32--2026-11-28--digit_string-writes-two-digits-per-step)).
+- Twin: `Uscale.digit_string` (Digits.lean), the list of characters from p to the end of the array. Theorems: `digit_string_eq`, which gives `digitString d` from Spec.lean and `ndigits d`; `digit_string_length_le`, at most 20 characters for d < 2^64.
+- [H]: 1230 ≥ 100, so the loop takes q = 12 and r = 30, with tens = (30 · 103) >> 10 = 3, and writes "30". Then d = 12 is at least 10, and the tail writes "12" before it. n = 4, and "1230" is copied. 0 writes nothing: "" and 0.
+- Easy to get wrong:
+  - the buffer needs ndigits d + 1 bytes, for the NUL. d = 0 gives "", which Short never returns;
+  - (r · 103) >> 10 is r / 10 only for r < 100 (`pair_tens_eq`);
+  - the array: 2^64 − 1 has 20 digits, so 20 bytes are enough, with no NUL in it (`digit_string_length_le`).
 
 **`dtoa_digits`**: the digits of r.d, and decpt = r.k + n.
 - Twin: `Uscale.dtoa_digits` (Router23.lean). Theorem: `encodes_digits`.

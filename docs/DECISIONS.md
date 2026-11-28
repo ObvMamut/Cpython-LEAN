@@ -396,6 +396,73 @@ So the table now holds those 650 entries: 41 bases at p = −308 + 16q and 21 co
   - `pr2.sh test`: equals the tested tree;
   - PR 3: the full suite SUCCESS; 480,074 format lines and 600,079 strtod strings identical.
 
+### D-32 · 2026-11-28 · digit_string writes two digits per step
+
+`digit_string` writes the digits of every result the fast paths make: mode 0, and modes 2 and 3 whenever uscale gives the answer. It peeled one digit per division by 10 into a 20-byte array, then copied them to the buffer, reversed. Each division waited for the one before.
+- **The change** (C, `c/uscale.c`; PR 1 code):
+  - It writes two digits per division by 100, from the end of the same 20-byte array. The tens digit is (r · 103) >> 10, for r < 100. Then come the last one or two digits.
+  - The copy to the buffer is now in order.
+  - There is no table of digit pairs (D-28), and no new data.
+- **The first form was slower, and why.**
+  - The first form counted the digits before writing, so that it could write straight into the buffer from its end. The count was t = (bit length · 1233) >> 12, plus one comparison with 10^t = 5^t · 2^t from the table.
+  - It ran fewer instructions on every row (−1% to −35%), but it took more time on most rows: financial round 2 +32%, financial `.4f` +21%, scientific +7% to +12%, by median over four layouts.
+  - Tested one change at a time, each by an A/B on one layout:
+    - **Not inlining:** forcing it inline left financial round 2 at +22%.
+    - **Branches waiting on the divisions:** driving the loop and the tail from the count left it at +28%.
+    - **`bit_length64`:** with `__builtin_clzll` in its place (a test only), no row was slower than before, and financial round 2 was −11%. This was the cause.
+  - `bit_length64` is a binary search whose branches mispredict when the magnitude varies, as it does for financial and scientific values. In its other caller, `unpack64`, the bit length is almost always 53, so the branches predict well.
+  - A branchless portable bit length helped, but six dependent shift steps still left financial round 2 at +10% as a local helper. Made `bit_length64` itself, it slowed `unpack64`'s rows by up to 9%.
+  - So the kept form does not count at all: the length is the number of characters written. It is portable, with no intrinsic and no platform code.
+  - Two more variants were measured and dropped:
+    - forcing the kept form inline changed nothing beyond layout noise, for 489 more bytes;
+    - a branchless tail cost the rows whose tail branch predicts well, integer `.4f` +6%.
+- **Lean** (new: `lean/Uscale/Digits.lean`):
+  - `Uscale.digit_string` is the word-for-word twin: the pair loop, `digit_string_loop`, and the tail, `digit_string_tail`, as the list of characters from p to the end of the array.
+  - `digit_string_eq`: it returns (digitString d, ndigits d), the specification's own definitions, for every d.
+  - `digit_string_length_le`: for d < 2^64 at most 20 characters are written, the size of the array.
+  - The helpers:
+    - `pair_tens_eq`, (r · 103) / 1024 = r / 10 for r < 100, by `decide`;
+    - `digit_string_loop_eq`, the pair loop for every d, by strong induction with `Nat.digits` lemmas.
+  - 15 `example`s evaluate the twin by `decide +kernel` at 0, 1, 9, 10, 99, 100, 10^8 − 1, 10^8, 10^8 + 1, 10^16 − 1, 10^16 + 1, 10^17 − 1, 10^18 and 2^64 − 1.
+  - No statement in Spec.lean changes. The callers' twins still use `digitString`: `dtoa_digits` (Router23.lean), which mode 3's twin also goes through, and `big_digit_string`'s, which is `digitString` itself. `digit_string_eq` is the bridge, as `pow10_entry_eq` is for the table.
+  - Authorship: a subagent wrote the first form's twin and its proof. Claude reviewed it against the C, kept the pair loop's proof, and rewrote the rest for the kept form.
+- **Tests**: `lean_twin_check` has a new kind, `G`. It runs `digit_string` on:
+  - every d ≤ 1000;
+  - 10^k − 1, 10^k and 10^k + 1 for k = 4 to 19, where the length changes;
+  - 2^k − 1 and 2^k for k = 1 to 63, where the first form's count changed;
+  - 2^64 − 2 and 2^64 − 1;
+  - count / 50 random values of every bit length.
+
+  The buffer is filled with `#` first, so a write before the digits or past the NUL shows. The `G` cases come after all the others, which stay byte for byte the same. The three `--gen` runs gain 3,177, 9,177 and 81,177 lines, and the lines before them are D-31's, byte for byte. So `tests/gen_reference.sha256` is regenerated.
+- **Size**: `uscale.o` goes from 11,761 to 11,223 bytes, 538 fewer. The old `digit_string` was inlined into its three callers; the new one is a single 317-byte copy. After PR 3, `dtoa.o` + `uscale.o` is 28,342 bytes, 1,359 over today's `dtoa.o`.
+- **Speed**, core alone, by median over four layouts (`bench/core_layouts.sh`), and instructions per call:
+
+  | Row | Against D-31 | Against the M6 start | Instructions, D-31 → D-32 |
+  |---|---|---|---|
+  | random bits `short` | −15.9% | −16.5% | 646 → 440 |
+  | random bits `.17g` | −14.5% | −14.7% | 737 → 538 |
+  | financial `short` | −9.1% | −8.1% | 420 → 338 |
+  | financial `.17g` | −17.7% | −20.5% | 640 → 464 |
+  | financial round 2 | −7.2% | −6.0% | 359 → 290 |
+  | integer `short` | −14.8% | −21.1% | 580 → 385 |
+  | integer round 2 | −17.4% | −20.6% | 624 → 420 |
+  | scientific `short` | +4.0% | +2.7% | 353 → 334 |
+  | scientific `.4f` | +2.5% | −4.7% | 453 → 427 |
+  | random bits `.4f` | +0.7% | +2.6% | 2,664 → 2,652 |
+
+  Every row runs fewer instructions. No row is more than 3% slower than at the M6 start, the rule of D-28. The worst are scientific `short` (+2.7%) and random bits `.4f` (+2.6%). The `.25g` rows are −80% to −87% against the start (D-30).
+- **Verification**:
+  - `check.sh`: "ok: 66 theorems, axioms within propext, Classical.choice, Quot.sound";
+  - `lean_twin_check`: OK on the three runs, 131,912, 479,912 and 4,655,912 cases;
+  - diffcheck with the hard cases: "OK, all 41753762 calls matched", both multiplies;
+  - `diff_big`: seeds 7000..7011, 549,754,350 calls matched with each multiply, all 24 shards OK;
+  - `cross_check`: 48 of 48 runs identical;
+  - CPython, modes 0, 2 and 3: "463 tests OK ... Result: SUCCESS";
+  - PR 3: the full suite SUCCESS; 480,074 format lines and 600,079 strtod strings identical;
+  - `pr1.sh test`: SUCCESS, 480,074 lines identical; the patch is 853 added lines, from 834. The first run stopped because the C comment cited D-32, and the PR 1 cut forbids references into this repository; the reference was dropped, a comment-only change with the same machine code;
+  - `pr2.sh test`: equals the tested tree, after `build/cpython-uscale` was rebuilt with that comment (its full suite again: "463 tests OK ... Result: SUCCESS");
+  - `sanitize_check`: OK, after one fix to the new test code. The first run failed: under ASan and UBSan the `--gen` output differed from the plain build's, with no sanitizer report. The `G` loop drew `rnd(&r) >> rng_range(&r, 0, 63)`, two generator calls in one expression, whose order C leaves unspecified, the mistake docs/TESTING.md already records. The sanitized build at `-O1` took the other order. The calls are now two statements. The plain gcc output, and so the regenerated hashes, are unchanged, and the sanitized output now matches it on all four runs.
+
 ## Open
 
 | Question | Decide in |

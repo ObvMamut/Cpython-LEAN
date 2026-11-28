@@ -21,6 +21,7 @@ it, for no gain at 10^5 cases.
 This is a test, not a proof: it checks the translation on the cases given, nothing more.
 -/
 import Uscale.Twins
+import Uscale.Digits
 
 namespace Uscale.TwinDump
 
@@ -89,6 +90,10 @@ def answer (input : String) : Option String := do
     let q ← q.toInt?
     let k ← k.toInt?
     pure s!"{exact_round m q k}"
+  | ["G", d] =>
+    let d ← d.toNat?
+    let r := digit_string d
+    pure s!"{quote r.1} {r.2}"
   | ["E", b, k] =>
     let b ← parseHex b
     let k ← k.toInt?
