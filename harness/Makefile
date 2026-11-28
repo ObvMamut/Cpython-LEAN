@@ -30,6 +30,7 @@ CPPFLAGS += -DPy_BUILD_CORE -I$(CPY)/Include -I$(CPY)/Include/internal \
 HDRS := oracle.h inputs.h
 
 .PHONY: all cpython check clean baseline-pinned mul-test mul-test-m32 diff \
+        bench core-bench-dtoa-patched \
         twins
 
 all: $(OUT)/pycheck
@@ -120,6 +121,45 @@ $(OUT)/mul_test_m32: $(MUL_TEST_DEPS) | $(OUT)
 
 mul-test-m32: $(OUT)/mul_test_m32
 	$(OUT)/mul_test_m32
+
+# The digit generation alone, in ns per call (bench/core_bench.c). The core
+# is compiled with CPython's release flags (OPT and the flags configure
+# adds), not with the harness's asserts. core_bench_dtoa times _Py_dg_dtoa
+# from the baseline; core_bench_dtoa_patched from build/cpython-uscale, as
+# tools/cpython_uscale.sh last built it.
+#   make -C harness bench          then run build/harness/core_bench*
+BENCH_CFLAGS := -std=c11 -DNDEBUG -g -O3 -fno-omit-frame-pointer \
+                -mno-omit-leaf-frame-pointer -fno-strict-overflow \
+                -fno-semantic-interposition -fvisibility=hidden
+BENCH_SRC    := $(ROOT)/bench/core_bench.c
+PATCHED      := $(ROOT)/build/cpython-uscale
+LIBPY_PATCHED = $(firstword $(wildcard $(PATCHED)/libpython3*.a))
+
+$(OUT)/core_bench: $(BENCH_SRC) inputs.c inputs.h $(CDIR)/uscale.c \
+                   $(USCALE_HDRS) | $(OUT)
+	$(CC) $(BENCH_CFLAGS) -I$(CDIR) -I. -o $@ $(BENCH_SRC) inputs.c \
+	    $(CDIR)/uscale.c -lm
+
+$(OUT)/core_bench_portable: $(BENCH_SRC) inputs.c inputs.h $(CDIR)/uscale.c \
+                            $(USCALE_HDRS) | $(OUT)
+	$(CC) $(BENCH_CFLAGS) -DUSCALE_PORTABLE_MUL -I$(CDIR) -I. -o $@ \
+	    $(BENCH_SRC) inputs.c $(CDIR)/uscale.c -lm
+
+$(OUT)/core_bench_dtoa: $(BENCH_SRC) oracle.c inputs.c $(HDRS) \
+                        | baseline-pinned $(OUT)
+	$(CC) $(CPPFLAGS) -DCORE_BENCH_DTOA $(BENCH_CFLAGS) -I. -o $@ \
+	    $(BENCH_SRC) oracle.c inputs.c $(LIBPY) $(PY_LIBS)
+
+# Not a file target on the patched library, so that it relinks every time:
+# the library changes whenever cpython_uscale.sh rebuilds.
+core-bench-dtoa-patched: $(BENCH_SRC) oracle.c inputs.c $(HDRS) | $(OUT)
+	@test -n "$(LIBPY_PATCHED)" || { echo "no $(PATCHED): run tools/cpython_uscale.sh"; exit 1; }
+	$(CC) $(CPPFLAGS) -DCORE_BENCH_DTOA $(BENCH_CFLAGS) -I. \
+	    -o $(OUT)/core_bench_dtoa_patched $(BENCH_SRC) oracle.c inputs.c \
+	    $(LIBPY_PATCHED) $(PY_LIBS)
+
+bench: $(OUT)/core_bench $(OUT)/core_bench_portable $(OUT)/core_bench_dtoa \
+       core-bench-dtoa-patched
 
 # Refuse to build against a checkout that is not the pinned baseline.
 baseline-pinned:
