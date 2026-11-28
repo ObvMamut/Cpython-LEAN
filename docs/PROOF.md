@@ -70,6 +70,7 @@ The estimates are in evenings of about 3 hours. They are guesses until M1 calibr
 | `modfirst_correct` | Cox's Euclid-like search for the least x with x × c mod m in a range | number theory, the hardest lemma | 6 to 10 | M2 | proven 27 Nov 2026 |
 | `large_pow_print`, `large_pow_parse` | the per-entry check for p from 28 to 400 in absolute value | computation through modfirst | 3, plus kernel time | M2; kernel 34 s | proven 27 Nov 2026 |
 | `pmNat_eq`, `pm_lt_two_pow_128` | the table: integer entries equal ⌈10^p / 2^pe⌉ and fit in 128 bits | deductive, plus a kernel check | (in M2) | M2 | proven 27 Nov 2026 |
+| `mul64_split`, `mul64_split_words` | none (the portable multiply, D-38) | deductive: ring algebra on the 32-bit halves | (not planned) | stretch | proven 28 Nov 2026 (MulSplit.lean): the sum of the four partial products is a × b. With CBMC's check of `uscale_mul64_portable`'s carries, the C returns the words of a × b for every input |
 | `trim_test`, `trim_step_word_eq`, `trim_zeros_word_eq`, `rotr64_eq` | none (the divisibility test, D-37) | deductive: the inverse of 5^n mod 2^64, for any n | (not planned) | M6 | proven 28 Nov 2026 (TrimWord.lean): the C's test, a multiply by 5^−n and a rotation, holds exactly when 10^n divides x < 2^64 and then gives x / 10^n, so its word-level twins equal `trim_step` and `trim_zeros` |
 | `digit_string_eq`, `digit_string_length_le` | none (the digit writer, D-32) | deductive: strong induction over the pairs | (not planned) | M6 | proven 28 Nov 2026 (Digits.lean): the C's writer of two digits per step, word by word, gives (digitString d, ndigits d), and for d < 2^64 it writes at most 20 characters, the size of its array |
 | `pow10_entry_eq`, `packShift_range`, `fixRead_eq` | none (the packed table, D-27) | a kernel check of all 650 entries, p ∈ [−308, 341] (D-31), plus a general lemma for the packed read | (not planned) | M5; kernel about 25 s | proven 28 Nov 2026 (PackedTable.lean): the C's rebuild of an entry, word by word, gives {pmHi p, pmLo p}, and every shift count is in [0, 63] |
@@ -176,5 +177,6 @@ The 128-bit table of rounded-up powers of ten is defined in Lean. The large powe
 - No `sorry` remains in finished theorems.
 - CI is planned to check both. Until it exists, `tools/check.sh` checks them by hand. It builds `lean/`, prints the axioms of every theorem listed in `tools/Axioms.lean`, scans `lean/Uscale` for `sorry`, `admit`, `axiom` and `native_decide` outside comments, and regenerates the header.
 - The two kernel checks, `checkAll_print` and `checkAll_parse`, depend only on `propext`. `native_decide` is not used anywhere.
+- The CBMC checks of D-38 are outside Lean. They trust CBMC 6.11.0, its C front end and CaDiCaL 3.0.0, and prove properties of the C, not theorems here.
 
 The toolchain is Lean v4.36.0 with Mathlib v4.36.0 (D-13).

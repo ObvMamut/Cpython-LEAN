@@ -96,5 +96,5 @@ The biggest risk is not technical. It is that this ends like the GNSS project, w
 Only if time remains:
 - Parsing, `float(str)` (SPEC_06).
 - ~~Prove that rnd₆₄ agrees with Lean core's `Float.Model`.~~ Done 27 Nov 2026 (D-22).
-- A CBMC check of the multiply and the field extraction ([ARCHITECTURE.md](ARCHITECTURE.md#the-link-between-lean-and-c)).
+- ~~A CBMC check of the multiply and the field extraction ([ARCHITECTURE.md](ARCHITECTURE.md#the-link-between-lean-and-c)).~~ Done 28 Nov 2026 (D-38), with `unpack64`, `bit_length64`, `floor_div_pow2` and `digit_string`'s memory safety.
 - PR 3.

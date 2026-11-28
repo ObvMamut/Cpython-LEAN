@@ -149,6 +149,25 @@ build/cpython-ft/python -I -X gil=0 tests/ft_stress.py   # 16 threads format the
   - Windows needs a few externals after all. `pcbuild.proj` builds `_decimal`, which needs mpdecimal, and `_ctypes` and `_ctypes_test`, which need libffi, even under `-E`. That was read from PCbuild at the pinned commit, not tried. OpenSSL and Tcl/Tk are left out, since no test in the subset needs them. On macOS, `_decimal` builds only where libmpdec is installed; otherwise test_decimal skips its C half.
 - **Found on the way.** lean_twin_check drew three kinds of case with two generator calls in one expression. C leaves their order unspecified, and gcc -O1 with ASan picked the other order, so it generated other cases. The calls are now sequenced, in the order that gave the reference, so the reference did not change.
 
+## CBMC
+
+```sh
+tools/cbmc_check.sh              # every check, about 2 minutes
+tools/cbmc_check.sh mul fields   # only those
+```
+
+CBMC proves properties of a few leaf functions for every input ([D-38](DECISIONS.md#d-38--2026-11-28--cbmc-proves-the-cs-leaf-functions-for-every-input)). Claude added it on 28 Nov 2026.
+- **The harness.** `tests/cbmc_check.c` includes `c/uscale.c` whole, so its static functions are visible. Each `check_NAME` draws its inputs as nondet values and asserts, in C, what Lean states of the function's twin. The file lists the checks and the Lean statement behind each.
+- **What else is proven.** Every check also proves, on the code it reaches, that:
+  - there are no out-of-bounds accesses or bad pointers;
+  - there is no signed overflow, out-of-range shift or lossy conversion;
+  - every `assert` holds;
+  - with `--unwinding-assertions`, that the loops stop within their bounds.
+
+  Unsigned wraparound is an error too, in the checks where none is meant.
+- **The control.** `check_control` claims something false about `bit_length64`, and the script requires it to fail first. That shows the assertions are live: under `-DNDEBUG`, for instance, they would vanish, and every check would pass.
+- **CBMC itself.** The script uses `$CBMC`, else `cbmc` on PATH, else `nix build nixpkgs#cbmc` from the public binary cache. It was written against CBMC 6.11.0, which solves with CaDiCaL 3.0.0. Logs go to `build/cbmc/`. CI does not run it.
+
 ## Benchmarks
 
 - Use pyperf microbenchmarks on the same input classes that floatium published: random bits, financial, scientific, and integer valued. That keeps the numbers comparable.

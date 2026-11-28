@@ -43,8 +43,11 @@
 /* Lean twin: Uscale.uscale_mul64 (lean/Uscale/Fast.lean),
  *   (a * b / 2^64, a * b % 2^64) on N, the same function by another route
  * Covered by: none needed, the twin is the exact product itself; Uscale.uscale
- *   uses it, and Uscale.uscale_word covers that. tests/mul_test.c checks this
- *   C against an independent product.
+ *   uses it, and Uscale.uscale_word covers that. For this C, CBMC proves for
+ *   every a and b that nothing below wraps and that the result is the two
+ *   words of the sum below (tools/cbmc_check.sh), and Uscale.mul64_split
+ *   (lean/Uscale/MulSplit.lean) that the sum is a * b. tests/mul_test.c
+ *   checks it against an independent product.
  *
  * Four 32 x 32 -> 64 partial products:
  *   a * b = p11 * 2^64 + (p01 + p10) * 2^32 + p00.

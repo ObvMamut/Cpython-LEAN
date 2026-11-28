@@ -611,6 +611,47 @@ D-34 dropped this step on the biased A/B; measured again with the fix (D-35), it
   - `pr1.sh test`: SUCCESS, 480,074 lines identical; the patch is 874 added lines, from 859. The first cut failed loudly, as it is meant to: it rewords `trim_zeros`'s comment by exact text, and it would have kept the now unused `pow10_u64`;
   - `pr2.sh test`: equals the tested tree;
   - PR 3: the full suite SUCCESS; 480,074 format lines and 600,079 strtod strings identical; its `uscale.o` is 10,830 bytes.
+### D-38 · 2026-11-28 · CBMC proves the C's leaf functions for every input
+
+The stretch list's CBMC item (ROADMAP). Taken up after the owner had M6 merged into `main` and asked Claude to continue on its own. ARCHITECTURE.md asked for a DECISIONS entry before starting it (rule 6).
+- **The tool.** CBMC 6.11.0, a bounded model checker for C, which solves with CaDiCaL 3.0.0.
+  - It comes from nixpkgs's public binary cache, `nix build nixpkgs#cbmc`: free, no key, and not installed into any profile.
+  - One script (`tools/cbmc_check.sh`), one harness (`tests/cbmc_check.c`) and one Lean file (`MulSplit.lean`).
+  - CI does not run it.
+- **What CBMC proves, for every input** (`tests/cbmc_check.c` includes `c/uscale.c`, so the checks run on the real functions):
+
+  | Check | C | Proven | Lean statement | Properties | Time |
+  |---|---|---|---|---|---|
+  | `mul` | `uscale_mul64_portable` | no addition or multiplication wraps; hi and lo are the words of p11 2^64 + p01 2^32 + p10 2^32 + p00 | with `mul64_split`, the twin `uscale_mul64` | 26 | 22 s |
+  | `fields` | `exp_field`, `frac_field`, `mant`, `expo` | equal to Spec.lean's definitions, written with / and % | `expField`, `fracField`, `mant`, `expo` | 11 | 0 s |
+  | `unpack64` | `unpack64` | for 0 < mant b: 2^63 ≤ m, and m 2^e = mant b 2^(expo b) | `unpack64_correct` | 59 | 0 s |
+  | `bit_length64` | `bit_length64` | m < 2^n, and 2^(n−1) ≤ m when n > 0 | `Nat.size` | 16 | 0 s |
+  | `floor_div_pow2` | `floor_div_pow2` | q = ⌊x / 2^k⌋ for every int x, 0 ≤ k ≤ 30 | `ediv_two_pow_eq_floor` | 15 | 3 s |
+  | `digit_string` | `digit_string` | at most 20 characters, all digits, NUL-terminated; no access out of bounds | (safety only) | 51 | 70 s |
+
+  Every check also proves the absence of out-of-bounds accesses, bad pointers, signed overflow, out-of-range shifts and lossy conversions in the code it reaches, and that every `assert` there holds. Where no unsigned wrap is meant, wraparound is an error too.
+- **The multiply is split in two.** A single check of `uscale_mul64_portable` against CBMC's 128-bit product ran past 30 minutes: proving two different multiplier circuits equal is a known hard case for SAT solvers. So CBMC checks what can go wrong in the C, the carries, the shifts and the absence of wraparound, against a 128-bit sum of the same four partial products. Lean proves the algebra, that this sum is a × b (`mul64_split`, by `ring`). Together, for all a and b, the portable path returns (a × b / 2^64, a × b mod 2^64), its twin `uscale_mul64`. The other paths, `unsigned __int128`, `_umul128` and `__umulh`, are the compiler's own multiply.
+- **Live, not vacuous.**
+  - The script first runs `check_control`, a false claim about `bit_length64`, and stops unless it fails. The first try of the harness was built with `-DNDEBUG`, and every check "passed" in 0 seconds. That is the failure the control catches.
+  - Three bugs planted in a copy of `c/` were each caught by their check:
+    - the carry `mid >> 32` dropped from the portable multiply's high word;
+    - `unpack64`'s exponent off by one;
+    - `floor_div_pow2` truncating instead of flooring.
+- **What it means.** These are proofs about the C, as CBMC reads C: its C front end, the LP64 types of x86-64, and its SAT solver are in their trust base. They are narrow. They cover none of the printers' own logic: Short, FixedWidth, the exact path, the table rebuild and the router remain tied to Lean by the twins and the differential tests only.
+- **Tried, not kept**, each stopped at 30 minutes:
+  - the whole portable product in one check;
+  - `trim_step` against divisibility by 10^n, for n = 1, 2, 4 and 8;
+  - `digit_string`'s value, against a Horner sum of its digits.
+
+  Each needs the solver to reason through chains of multiplications or divisions. Lean proves those algorithms (`trim_test`, `digit_string_eq`), and the twins and diffcheck test the C.
+- **Not reached.** The 32-bit model (`--32`) needs 32-bit glibc headers, which this machine lacks. The portable multiply's 32-bit targets stay covered by test: `mul-test-m32`, the QEMU targets and MSVC x86 in CI.
+- **The C.** No code changes. `uscale_mul64_portable`'s comment now names the CBMC check and `mul64_split`. PR 1 copies that comment, so its patch changes by those lines.
+- **Verification:**
+  - `tools/cbmc_check.sh`: "control: fails, as it must"; then all six checks hold, 178 properties; "cbmc_check: OK, every property holds for every input", in about 95 s;
+  - `check.sh`: "ok: 72 theorems, axioms within propext, Classical.choice, Quot.sound"; all checks passed;
+  - `lean_twin_check`: OK on 140,048 cases; `mul_test`: 0 mismatches in 100,001,089 cases on each path; strict warnings: clean at `-O2`, with the portable multiply, and at `-O3 -DNDEBUG`;
+  - CPython, modes 0, 2 and 3, and PR 3: "463 tests OK ... Result: SUCCESS" each, 52,811 tests; `uscale.o` and `dtoa.o` in PR 3 unchanged at 10,830 and 17,063 bytes;
+  - `pr1.sh test`: SUCCESS, 480,074 lines identical; the patch is 877 added lines, from 874; `pr2.sh test`: equals the tested tree.
 
 ## Open
 

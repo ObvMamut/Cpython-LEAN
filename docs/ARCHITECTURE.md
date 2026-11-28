@@ -121,7 +121,12 @@ Three mechanisms tie the C to the Lean definitions. **None of them is a proof**,
 2. **Same structure.** Every C function has a Lean twin with the same identifier and the same integer steps. It carries a comment naming the theorem that covers it (CLAUDE.md rule 4). `grep -rn "Lean twin:" c/` lists the whole map.
 3. **Differential testing against Lean itself.** The Lean twins run under the Lean interpreter, in a separate process, on the same inputs as the C, and must agree (`make -C harness twins`, [D-21](DECISIONS.md#d-21--2026-11-27--the-c-core)). This checks the translation, separately from checking against dtoa.c.
 
-**Optional, not scheduled: CBMC.** CBMC is a bounded model checker for C. It could check the C multiply and field extraction against the Lean model over the full 64-bit input space. Starting it needs a DECISIONS entry (rule 6).
+**CBMC, for a few leaves** ([D-38](DECISIONS.md#d-38--2026-11-28--cbmc-proves-the-cs-leaf-functions-for-every-input)). CBMC is a bounded model checker for C. `tools/cbmc_check.sh` has it prove, for every input, that some leaf functions of the C meet what Lean states of their twins:
+- the portable multiply's carries, with `Uscale.mul64_split` for the algebra;
+- the bit fields, `unpack64`, `bit_length64` and `floor_div_pow2`;
+- `digit_string`'s memory safety.
+
+Unlike the three mechanisms above, this one is a proof, though of narrow claims and as CBMC reads C. The printers themselves are beyond it: a whole 64-bit multiply, a divisibility test or a value built from divisions by 100 each ran past 30 minutes.
 
 ## Where the code goes
 

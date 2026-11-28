@@ -4,6 +4,10 @@ Update this at the end of every session ([CLAUDE.md](../CLAUDE.md#how-a-session-
 
 ## Now
 
+**CBMC, a stretch item** (28 Nov 2026, [D-38](DECISIONS.md#d-38--2026-11-28--cbmc-proves-the-cs-leaf-functions-for-every-input)). CBMC proves, for every input, that some leaf functions of the C meet their Lean statements. They are the portable multiply (with `Uscale.mul64_split`), the bit fields, `unpack64`, `bit_length64` and `floor_div_pow2`; `digit_string` is proven memory-safe. On the code they reach, the checks also exclude out-of-bounds accesses, overflow and bad shifts. The printers' own logic is beyond CBMC: three checks of it ran past 30 minutes.
+- Output seen: `tools/cbmc_check.sh`: "control: fails, as it must"; six checks, 178 properties, "cbmc_check: OK, every property holds for every input". `check.sh`: 72 theorems, axioms within the three. Twins OK on 140,048 cases. CPython, modes 0, 2 and 3, and PR 3: SUCCESS. `pr1.sh test` and `pr2.sh test` OK.
+- Committed on `autonomous`, not pushed.
+
 **M6** (28 Nov 2026, [D-28](DECISIONS.md#d-28--2026-11-28--m6-smaller-and-faster-in-proven-steps)). The owner asked whether the code could be made more efficient still. Each step is kept only under D-28's rules. It ran on the branch `efficiency`; at the owner's request (28 Nov 2026) it is merged into `autonomous` and pushed, and PR #1 takes it into `main`.
 - **Where it ended.**
   - **Speed:** no `core_bench` row is slower than at the start of M6 (`build/m6/end/final/`). Core alone, by median over four layouts: random bits `short` −16.8%, `.17g` −17.5%, `.25g` −86.8%; financial −9% to −84%; scientific −3% to −80%; integer −4% to −22%. The rows closest to the start are random bits `.4f` (+0.3%) and round 2 (+0.6%). Through `_Py_dg_dtoa` the worst row is random bits round 2, +1.1%.
@@ -258,7 +262,7 @@ The one remaining warning is Lake's advice to add `module` to files that import 
 ## Next
 
 1. **Claude.**
-   - The stretch items in ROADMAP.md (CBMC, parsing).
+   - The last stretch item in ROADMAP.md, parsing (`float(str)`): first, whether it is worth starting.
 2. **The owner, whenever there is time.** None of this blocks Claude.
    - Review `main` before anything goes upstream. Start with the statements in `Spec.lean`, then the departures from Cox in PROOF.md and D-18's finding. M6's new proofs are Digits.lean (D-32) and TrimWord.lean (D-37); Spec.lean is unchanged by M6.
    - Two of M6's calls are yours to revisit: `cold` on the whole exact path would meet the size goal for about 70% on long fixed outputs (D-36), and a fixed clock for benchmarks would remove D-35's cause.
@@ -294,3 +298,4 @@ Nothing. Under rule 5, when a proof stalls for about an hour, write the obstacle
 - 2026-11-28: `core_ab.py`'s order bias found and fixed (D-35); `big_divmod` cold, 557 bytes (D-36); `trim_zeros` by an inverse, with TrimWord.lean (D-37).
 - 2026-11-28: M6 done. No row slower than at its start; `repr` 2.0 to 7.0 times dtoa.c's speed; PR 3 910 bytes over today's `dtoa.o`; `diff_big` at 10^9 on the final code.
 - 2026-11-28: at the owner's request, `efficiency` merged into `autonomous` and pushed; PR #1 merges it into `main`.
+- 2026-11-28: PR #1 merged into `main` at the owner's request, after green CI (24 jobs). CBMC proves the C's leaf functions for every input (D-38).
