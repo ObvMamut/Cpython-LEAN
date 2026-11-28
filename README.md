@@ -4,14 +4,15 @@ This project replaces the digit generation core of CPython's `Python/dtoa.c` wit
 
 > For every finite binary64 value, the shortest printer returns the shortest decimal that round trips, choosing the closest one when several qualify, and the fixed printers return the correctly rounded (ties to even) decimal. All of this is machine checked in Lean against an exact rational model, and the C code matches CPython's current output bit for bit on every test.
 
-**Status, 27 November 2026: M0, M1 and M2 done; M3 in progress.**
+**Status, 28 November 2026:** the printers are proven and implemented (M0 to M3, M5, M6), and so is parsing for inputs of up to 19 digits (M7). The discussion post (M4) and every upstream PR wait for the owner.
 - There is a harness that calls CPython's own dtoa.c, and the CPython contract is checked.
 - `lean/Uscale/Spec.lean` states what the printers must do. Claude wrote it, and the owner has not reviewed it yet. Before any proof, its definitions were run against dtoa.c on 79,918 cases, with 0 mismatches.
 - **Proven in Lean**, with no `sorry` and without `native_decide`:
   - the uscale scaling step, for every power of ten with |p| ≤ 400: Cox's Theorem 1;
   - Cox's optimized 64-bit uscale, on every input the printers give it;
   - the shortest printer, the fixed width printer and the exact fallback;
-  - end to end: `_Py_dg_dtoa`'s modes 0, 2 and 3, as the word-level Lean twins compute them, meet `Spec.lean` for every 64-bit pattern and every C `int` ndigits (`dtoa_mode0_correct`, `dtoa_mode2_correct`, `dtoa_mode3_correct`).
+  - end to end: `_Py_dg_dtoa`'s modes 0, 2 and 3, as the word-level Lean twins compute them, meet `Spec.lean` for every 64-bit pattern and every C `int` ndigits (`dtoa_mode0_correct`, `dtoa_mode2_correct`, `dtoa_mode3_correct`);
+  - parsing, for PR 4's draft: on a decimal with at most 19 significant digits, the parser's twin returns the correctly rounded double whenever it answers (`parse_digits_correct`), and otherwise leaves the input to Gay's code.
 - **The C core**, translated from those twins, with its differential tests. The C itself is not proven, apart from a few leaf functions; see below.
 - The table of powers of ten is generated from Lean into `c/uscale_pow10.h`.
 
@@ -23,9 +24,10 @@ The claim above is the target. Progress is tracked in [docs/STATUS.md](docs/STAT
    - the uscale scaling step;
    - the shortest printer;
    - the fixed width printers;
-   - the exact fallback.
+   - the exact fallback;
+   - the parser, for up to 19 significant digits (M7).
 
-   All four are proven as algorithms over integers and rationals.
+   All five are proven as algorithms over integers and rationals.
 2. **Not proven:** that the C source implements those algorithms. The C is a line by line translation of the Lean definitions. A shared generated table and differential testing tie the two together. That is evidence, not proof.
 
    The exception is a few leaf functions ([D-38](docs/DECISIONS.md#d-38--2026-11-28--cbmc-proves-the-cs-leaf-functions-for-every-input)). CBMC, a bounded model checker for C, proves for every input that they meet their Lean statements:
@@ -34,9 +36,10 @@ The claim above is the target. Progress is tracked in [docs/STATUS.md](docs/STAT
    - `bit_length64` and `floor_div_pow2`.
 
    It also proves that `digit_string` stays inside its buffers. These are proofs about the C, as CBMC reads C. They cover none of the printers' own logic.
-3. **Out of scope unless time remains:** parsing (`float(str)`).
-   - Gains on short inputs are about 1×, and the contract surface is larger.
-   - `_Py_dg_strtod` stays Gay's code.
+3. **Parsing** (`float(str)`), in PR 4's draft only (M7, [D-39](docs/DECISIONS.md#d-39--2026-11-28--m7-parsing-for-16-to-19-digits-only)).
+   - The new code computes the value of inputs with at most 19 significant digits that miss Gay's floating-point fast path. That includes `repr`'s 17 digits, where `float(s)` is 2.99× faster on random doubles.
+   - Short inputs gain about 1×, as D-01 expected, so Gay's fast path stays first.
+   - Everything else in `_Py_dg_strtod` stays Gay's code: the syntax, `errno`, the signs of zero, results that round to 0 or to infinity, and inputs of 20 or more digits.
 
 ## How it works
 

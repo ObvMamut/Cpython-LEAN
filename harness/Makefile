@@ -9,6 +9,8 @@
 #   make -C harness diff      c/uscale.c against _Py_dg_dtoa, modes 0, 2, 3,
 #                             with both multiply paths
 #   make -C harness twins     c/uscale.c against its Lean twins
+#   make -C harness parse     c/uscale.c's parsing against _Py_dg_strtod,
+#                             with both multiply paths
 
 # The CPython baseline. docs/SPEC.md records the same commit; keep them equal.
 CPYTHON_COMMIT := cb9d78f2b75bf2185c139c8fbd3d3c0bc03f693e
@@ -31,7 +33,7 @@ CPPFLAGS += -DPy_BUILD_CORE -I$(CPY)/Include -I$(CPY)/Include/internal \
 HDRS := oracle.h inputs.h
 
 .PHONY: all cpython check clean baseline-pinned mul-test mul-test-m32 diff \
-        big-test \
+        big-test parse \
         bench core-bench-dtoa-patched \
         twins
 
@@ -78,6 +80,25 @@ DIFF_ARGS ?=
 diff: $(OUT)/diffcheck $(OUT)/diffcheck_portable
 	$(OUT)/diffcheck $(DIFF_ARGS)
 	$(OUT)/diffcheck_portable $(DIFF_ARGS)
+
+# Parsing (D-39): uscale_strtod_digits against Gay's _Py_dg_strtod.
+#   make -C harness parse PARSE_ARGS="--count 10000000 --subnormals 1000000"
+PARSE_DEPS := parsecheck.c oracle.c inputs.c $(HDRS) $(USCALE_HDRS)
+PARSE_ARGS ?=
+
+$(OUT)/parsecheck: $(PARSE_DEPS) $(OUT)/uscale.o | baseline-pinned $(OUT)
+	$(CC) $(CPPFLAGS) -I$(CDIR) $(CFLAGS) -o $@ parsecheck.c oracle.c \
+	    inputs.c $(OUT)/uscale.o $(LIBPY) $(PY_LIBS)
+
+$(OUT)/parsecheck_portable: $(PARSE_DEPS) $(OUT)/uscale_portable.o \
+                            | baseline-pinned $(OUT)
+	$(CC) $(CPPFLAGS) -DUSCALE_PORTABLE_MUL -I$(CDIR) $(CFLAGS) -o $@ \
+	    parsecheck.c oracle.c inputs.c $(OUT)/uscale_portable.o \
+	    $(LIBPY) $(PY_LIBS)
+
+parse: $(OUT)/parsecheck $(OUT)/parsecheck_portable
+	$(OUT)/parsecheck $(PARSE_ARGS)
+	$(OUT)/parsecheck_portable $(PARSE_ARGS)
 
 # The C against the Lean twins themselves (docs/TESTING.md, "Lean versus
 # C"). lean_twin_check includes c/uscale.c, to reach its static functions,

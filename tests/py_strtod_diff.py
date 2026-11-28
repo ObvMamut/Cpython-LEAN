@@ -18,7 +18,10 @@ see the same ones:
   nudged just above, by a final digit, and just below, by truncation: with more than 40
   digits, these are the close cases that _Py_dg_strtod settles with bigcomp;
 - random doubles to 17 and to 16 significant digits, and the 17-digit string with its last
-  digit one lower and one higher.
+  digit one lower and one higher;
+- exact halfway points cut to 16, 17, 18 and 19 significant digits, and each cut plus one:
+  decimals just below and just above the halfway point that are short enough for
+  uscale_strtod_digits, which PR 4's draft routes inputs of at most 19 digits to (D-39).
 
 Test code, not the implementation: no Lean twin.
 """
@@ -59,8 +62,8 @@ def to_bits(x):
     return struct.unpack("<Q", struct.pack("<d", x))[0]
 
 
-def halfway(b):
-    """The exact decimal halfway point above the positive finite double with bits b."""
+def halfway_parts(b):
+    """(num, q) with num * 2^q the halfway point above the positive finite double with bits b."""
     e = (b >> 52) & 0x7FF
     m = b & ((1 << 52) - 1)
     if e:
@@ -68,7 +71,12 @@ def halfway(b):
     else:
         e = 1
     # x = m * 2^(e - 1075); the midpoint with the next double is (2m + 1) * 2^(e - 1076).
-    num, q = 2 * m + 1, e - 1076
+    return 2 * m + 1, e - 1076
+
+
+def halfway(b):
+    """The exact decimal halfway point above the positive finite double with bits b."""
+    num, q = halfway_parts(b)
     if q >= 0:
         return str(num << q)
     digits = str(num * 5 ** -q).rjust(-q + 1, "0")
@@ -81,6 +89,17 @@ def random_decimal(rng):
     point = rng.randint(0, nd)
     s = d[:point] + "." + d[point:] if point < nd else d
     return s + "e" + str(rng.randint(-360, 330))
+
+
+def halfway_cuts(b):
+    """The halfway point above b cut to 16..19 significant digits, and each cut plus one."""
+    num, q = halfway_parts(b)
+    n, p = (num << q, 0) if q >= 0 else (num * 5 ** -q, q)
+    k = len(str(n))
+    for nd in range(16, 20):
+        d, e = (n // 10 ** (k - nd), p + k - nd) if k > nd else (n, p)
+        yield "%de%d" % (d, e)
+        yield "%de%d" % (d + 1, e)
 
 
 def nudged(h):
@@ -114,6 +133,8 @@ def strings(count, seed):
         last = int(mant[-1])
         yield mant[:-1] + str(max(0, last - 1)) + "e" + exp
         yield mant[:-1] + str(min(9, last + 1)) + "e" + exp
+    for _ in range(count // 4):
+        yield from halfway_cuts(rng.getrandbits(63) % 0x7FF0000000000000)
 
 
 def main():
