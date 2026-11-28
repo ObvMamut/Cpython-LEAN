@@ -16,11 +16,13 @@ The dates are targets, mapped from the plan. Correct them freely.
 | M3 | C Short, the mode 0 router, the multiply layer; Lean versus C; the differential suites; the CPython suite. `short_correct` runs alongside. | Mode 0 matches dtoa.c on the random and structured suites, and CPython's test suite passes with mode 0 routed to the new code | Feb–early Mar |
 | M4 | Benchmarks, then the discussion post | The post is up. PR 1 opens once a core developer responds without objecting to the approach | early Mar |
 | M5 | `fixed_correct`, `exact_path_correct`, the router theorem; C FixedWidth and Exact | Modes 2 and 3 match dtoa.c on every suite, including `round(x, n)` for n from −308 to 323, and PR 2 is opened | mid Mar–mid Apr |
+| M6 | Smaller and faster, in proven steps ([D-28](DECISIONS.md#d-28--2026-11-28--m6-smaller-and-faster-in-proven-steps)): the exact path cold; the table trimmed to the range used; the router's copy; two digits per step; then timeboxed tries at `pow10_entry` and `trim_zeros` | After PR 3, `dtoa.o` + `uscale.o` no bigger than today's `dtoa.o`, and no `core_bench` row more than 3% slower than at the start of M6 | added 28 Nov 2026 |
 
 Notes:
 - **M3.** `short_correct` is the novel proof, and it does not hold back PR 1. If it stalls, PR 1 ships with the uscale proof plus the testing, and Short gets finished afterwards.
 - **M4 to M5.** Modes 2 and 3 may be built before the discussion post gets a response (D-15). PR 2 still waits for that response, and the post itself is the owner's to make.
 - **After M5:** PR 3, then the [stretch list](#stretch).
+- **M6** was asked for by the owner after PR #1 was opened on their repository. It runs on the branch `efficiency`, so the reviewed branch stays as it is. Each step is kept only under D-28's rules, and a dropped step is recorded with its numbers.
 
 ## Budget
 

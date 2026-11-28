@@ -243,6 +243,26 @@ The full table was 801 entries of 16 bytes, 12,816 bytes: most of what the new c
   - *A step of 27, 30 full entries:* it needs a division by 27 before the loads and was no faster. Step 16 makes the index a shift.
   - *Trimming the range only* would save about 1.4 KB.
 
+### D-28 · 2026-11-28 · M6: smaller and faster, in proven steps
+
+The owner asked whether the code could be made more efficient still, for a stronger upstream pitch, a smaller binary, and to see how far it can go. They chose to tighten our own code in proven steps. They did not choose a separate CPython PR for `format_float_short`'s exponent `sprintf`, about 30 ns on every output with an exponent, nor a one-multiply algorithm, which would mean proving Short again. The pitch M6 aims at is "proven, faster, and no bigger than dtoa.c".
+- **The rules.**
+  - Each step is judged on `core_bench` (bench/core_bench.c, new): 4 classes × short, .17g, .4f and round 2, with the native multiply. `bench_format.py`'s noise is about the size of the effects.
+  - The 3% is cumulative: at the end of M6, no row may be more than 3% slower than at its start.
+  - A speed step must gain at least 3% on the row it targets.
+  - A speed step may add at most about 200 bytes to PR 3's `dtoa.o` + `uscale.o`. The owner chose this small allowance over "size always wins" and "speed always wins".
+  - A step that fails is reverted, and its numbers are recorded here.
+- **The size target.** `size`'s text column, with CPython's release flags. Compiled alone with them, `c/uscale.c` gives exactly build/cpython-pr3's `uscale.o`, 12,409 bytes. After PR 3, `dtoa.o` is 17,119 bytes, so "no bigger than today's 26,983" means `uscale.o` ≤ 9,864.
+- **A spike** (attributes added to a copy of `c/uscale.c`):
+  - `noinline` on every `big_*` helper: 10,897 bytes;
+  - GCC's `cold` on `exact_path` and `pow10_le`: 8,834. GCC then optimizes the exact path for size, and `exact_path` itself falls from 4,445 to 1,586 bytes.
+
+  CPython's precedent is `_Py_HOT_FUNCTION` (Include/pyport.h), `__attribute__((hot))` behind `_Py__has_attribute`.
+- **The start** (`build/m6/start/`).
+  - `core_bench`: the core takes 16 to 40 ns per call, and about 200 ns for random bits at `.4f` and round 2, where the exact path runs.
+  - Through `_Py_dg_dtoa`, the patched dtoa.c is 2.1 to 14.7 times faster than the baseline's. For example, random bits at mode 0 go from 1,344 to 92 ns.
+  - The patched `_Py_dg_dtoa` takes 25 to 50 ns more than the core it calls, and up to 240 ns more for long outputs. Callgrind counts only about 240 instructions per call more in dtoa.c, so the cost is in how the digits are handed back: a 768-byte stack buffer, then Gay's byte-by-byte `nrv_alloc` copy. The router step goes first after the size step.
+
 ## Open
 
 | Question | Decide in |

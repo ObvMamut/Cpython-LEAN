@@ -154,3 +154,9 @@ build/cpython-ft/python -I -X gil=0 tests/ft_stress.py   # 16 threads format the
 - Run on x86-64, and on ARM if a machine can be borrowed.
 - Report code size, in lines of C and in object file bytes, against dtoa.c's 2,855 lines at the baseline (recounted in M0).
 - Lead the writeup with formatting, since parsing stays unchanged.
+- **The core alone** (`bench/core_bench.c`, M6, D-28). `bench_format.py` times whole Python operations, where the digit code is a part of the cost, and a change of a few percent in it is lost in the noise. `make -C harness bench` builds four drivers. All four use the same four classes, 10,000 inputs each, with zero left out, and give the minimum over 15 rounds, in ns per call:
+  - `core_bench` and `core_bench_portable` call `uscale_dtoa_short` and `uscale_dtoa_fixed` directly, compiled with CPython's release flags;
+  - `core_bench_dtoa` calls `_Py_dg_dtoa` of the baseline;
+  - `core_bench_dtoa_patched` calls the patched `_Py_dg_dtoa` of `build/cpython-uscale`, as `tools/cpython_uscale.sh` last built it.
+
+  Run each pinned (`taskset -c 7 build/harness/core_bench --json out.json`), and compare two runs with `bench/compare.py`. Two runs of the same build agree within 2% on every row.
