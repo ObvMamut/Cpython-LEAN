@@ -284,6 +284,7 @@ M6's first size step, tried and dropped.
 
 - **Why.** The exact path is fast because GCC inlines its small helpers into the loops that call them. The bytes and the speed are the same thing there.
 - **Not kept.** Each variant fails D-28's 3% rule, so `c/uscale.c` is unchanged.
+- **Measured again in [D-35](#d-35--2026-11-28--the-ab-was-biased-against-b)**, after a bias in the A/B was found: the `cold` exact path still fails by far, and `cold` on `big_divmod` alone is kept ([D-36](#d-36--2026-11-28--big_divmod-is-cold)).
 - **For the owner.** The `cold` variant alone would meet the size target with 1 KB to spare: after PR 3, 17,119 + 8,834 is 1,030 bytes less than today's `dtoa.o`. Its long fixed outputs, 22% to 79% slower in the core, would still be faster than dtoa.c through `_Py_dg_dtoa`: about 5 times on random bits at `.4f` (1,892 against about 377 ns), and 2 times on integers (187 against about 92 ns). Under D-28 it is not kept; the owner can choose otherwise.
 ### D-30 · 2026-11-28 · The exact path divides a limb at a time
 
@@ -506,6 +507,62 @@ D-28 planned two timeboxed speed steps. Each variant was checked against dtoa.c 
   - **That form** (`rotr(x · 5^−n mod 2^64, n) ≤ ⌊(2^64 − 1)/10^n⌋`, checked in Python on 200,000 values for each n): financial and scientific `short` run 7.5% and 7.8% fewer instructions, integer `short` 0.4%. In time, financial `short` −4.2%, but integer `short` +0.1%, and the mode 2 and 3 rows +2% to +6% with exactly the same instruction counts. gcc now splits `trim_zeros` and calls its tail out of line, which moves the code around the other paths. 164 bytes more.
   - **The same, with the first test left as `x % 10`**: inlined whole again, but 280 bytes more, past D-28's allowance, and slower nearly everywhere: financial `short` −2.1%, every other row +0.6% to +5.4%.
 - Time spent: well inside the two hours for each.
+- **Measured again in [D-35](#d-35--2026-11-28--the-ab-was-biased-against-b).** These A/Bs leaned 2% to 7% against the candidate. With the fix, the loads-first `pow10_entry` is neutral and stays out, and the `trim_zeros` inverse gains 5% to 6% on financial and scientific `short` and is kept ([D-37](#d-37--2026-11-28--trim_zeros-tests-divisibility-by-an-inverse)).
+
+### D-35 · 2026-11-28 · The A/B was biased against B
+
+At the end of M6, `bench/core_ab.py` put two rows over D-28's cumulative 3%: random bits `.4f` and round 2, +4.0% and +4.2% against the start by median over four layouts. Their instruction counts were 0.5% lower than at the start. Repeated, the same comparison gave +2.8% and +4.9%, and +2.4% and +4.6%. Then each step's A/B was chained: start → D-30 +5.2%, → D-31 +6.2%, D-31 → D-32 +6.7%, which cannot all hold with start → now at +4%. So the measure itself was checked.
+- **The finding.** Two copies of one binary, as A and B, read B +3.6% to +6.9% slower on the random bits rows.
+- **The cause.** The development machine's clock is not steady. `auto-cpufreq` turns turbo on and off (`intel_pstate/no_turbo` read 1, with the clock capped at 2.3 GHz), and printing every run showed it: three rounds at half speed (392 ns), then a switch to full speed, then a decay from run to run (196, 208, 205, 211 ns). `core_ab.py` ran A before B in every round and compared each binary's minimum, so A took the first fast run after each switch, and B never did.
+- **The fix** (`bench/core_ab.py`; `core_layouts.sh` calls it, so it is fixed too):
+  - one run of each binary first, discarded;
+  - the order alternates, AB in even rounds and BA in odd ones;
+  - each row's change is the median, over the rounds, of B's time over A's in the same round. A round that straddles a change of clock is an outlier, and the median ignores it.
+
+  Two copies of one binary now read within 2% on every row: −1.8% to +0.5%, and −0.8% to +0.5%, in two runs. The output format is unchanged. The `A ns` and `B ns` columns are still each binary's fastest run, for scale.
+- **The end of M6, measured again:**
+  - core alone, by median over four layouts, two runs: random bits `.4f` −0.4% and −0.4%, round 2 −0.1% and +0.2%;
+  - through `_Py_dg_dtoa`: −1.6% and −1.0%, with the order swapped −1.3% and +0.2%.
+
+  No row is slower than at the start, and the four layouts now agree within about 2.5 points on every row. So most of what D-30 put down to code layout, "up to 10%" on unchanged code, was this bias. TESTING.md and `core_layouts.sh` are corrected.
+- **What it changes.** Every M6 A/B leaned 2% to 7% against the candidate. Results far beyond that stand: D-29's `cold` on the whole exact path (+22% to +79%), D-32's variants (10 to 30 points apart), D-34's branchless `pow10_entry` (+14% to +33%), and every gain that was kept. The near misses were measured again:
+  - D-29's `cold` on `pow10_le` and `big_divmod`, dropped at random bits `.4f` +5%: on today's code +1.2%, but integer `.25g` +9.8%, over the margin. `cold` on `big_divmod` alone costs nothing measurable and is kept (D-36).
+  - D-34's `trim_zeros` with the inverse: financial `short` −5.9%, scientific `short` −5.0%, no row slower than +1.1%. Kept (D-37).
+  - D-34's `pow10_entry` with its loads first: no row moves more than 1.5%, against "+4.0%" before. Not kept: its 72 bytes come from how gcc happens to schedule one order of the same statements, in PR 1 code, for no gain in clarity.
+- **For the owner.** CPython's own advice for benchmarks applies to ours: a fixed clock (`pyperf system tune`, or turbo off) would remove the cause rather than work around it. That changes the machine's settings, so Claude did not do it.
+
+### D-36 · 2026-11-28 · `big_divmod` is cold
+
+D-29 found the exact path's size and speed to be the same thing: GCC inlines its small helpers into the loops that call them. With the A/B fixed (D-35), its variants were measured again on today's code, one size step each:
+
+| `cold` on | `uscale.o` bytes | Worst rows, by median over four layouts, against today's code |
+|---|---|---|
+| nothing (today) | 11,223 | |
+| `exact_path` | 9,320 | random bits `.4f` +72.5%, round 2 +68.2%, `.25g` +17% to +21% |
+| `exact_path`, `pow10_le` | 8,552 | random bits `.4f` +73.7%, `.25g` up to +49.7% |
+| `pow10_le`, `big_divmod`, `big_digit_string` | 9,931 | random bits `.4f` +71.9% |
+| `pow10_le`, `big_divmod` | 10,324 | integer `.25g` +9.8%, scientific `.25g` +6.3% |
+| `big_divmod`, `div_round_even` | 10,572 | random bits `.4f` +2.0%, round 2 +1.9% |
+| **`big_divmod`** | **10,666** | **none beyond ±2.1%** |
+
+- **Kept: `big_divmod` cold**, 557 bytes less. It has one caller, `div_round_even`, which calls it only when the denominator is not 1. Every row is within ±2.1% of today's code, the size of the layout noise, and so within 3% of the M6 start.
+- `big_digit_string` must stay hot: it writes the digits of every large integer, and `cold` on it costs random bits `.4f` 72%. `pow10_le` must stay hot for integer `.25g`, as D-29 found.
+- `big_divmod` and `div_round_even` together save 94 more bytes, but spend about two of the three points of margin on the random bits rows. Not taken.
+- **The macro** (`USCALE_COLD`, at the top of section 10, so the PR 1 cut does not carry it): `__attribute__((cold))` where `__has_attribute(cold)` holds, empty elsewhere, as on MSVC. The test needs two `#if`s, since a compiler without `__has_attribute` would reject it in a `#if`. The empty branch was checked by preprocessing the block with `__has_attribute` renamed; MSVC itself runs in CI (`platforms.yml`) once the branch is pushed. CPython's model is `_Py_HOT_FUNCTION` (Include/pyport.h), placed the same way, after the return type.
+- GCC places the cold copy in `.text.unlikely`, as part of `exact_path.cold`.
+- **No Lean**: an attribute changes no value. `big_divmod`'s comment says why it is cold.
+- **The size goal.** After PR 3, `dtoa.o` + `uscale.o` is 17,063 + 10,666 = 27,729 bytes, 746 over today's `dtoa.o`. Meeting it would take `cold` on `exact_path` or `big_digit_string`, which the random bits rows cannot afford.
+- **Verification**:
+  - strict warnings (`-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow -Werror`) at `-O2`, `-O3 -DNDEBUG` and with the portable multiply: clean;
+  - `lean_twin_check`: OK on 131,912 cases; no Lean changed;
+  - `big_test`: OK, 11,352 A, 200,000 S and 200,000 E cases;
+  - diffcheck with the hard cases: "OK, all 41753762 calls matched", both multiplies;
+  - `diff_big`: seeds 8000..8011, 549,753,945 calls matched with each multiply, all 24 shards OK;
+  - `cross_check`: 48 of 48 runs identical; `sanitize_check`: OK;
+  - CPython, modes 0, 2 and 3: "463 tests OK ... Result: SUCCESS";
+  - `pr1.sh test`: SUCCESS, 480,074 lines identical; the PR 1 cut is unchanged, since section 10 is not in it;
+  - `pr2.sh test`: equals the tested tree;
+  - PR 3: the full suite SUCCESS; 480,074 format lines and 600,079 strtod strings identical; its `uscale.o` is 10,666 bytes.
 
 ## Open
 

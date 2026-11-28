@@ -662,6 +662,20 @@ fixed_path(uint64_t a, int n)
  * quotient in a uint64_t on any C11 compiler. */
 #define USCALE_BIG_LIMBS 81
 
+/* USCALE_COLD marks a function that is rarely called: GCC and Clang then
+ * optimize it for size and keep it out of line, as with CPython's
+ * _Py_HOT_FUNCTION the other way (Include/pyport.h). It is empty where
+ * __has_attribute is missing, as on MSVC; the two #ifs are needed because a
+ * compiler without it would reject __has_attribute(cold) in a #if. */
+#if defined(__has_attribute)
+#  if __has_attribute(cold)
+#    define USCALE_COLD __attribute__((cold))
+#  endif
+#endif
+#ifndef USCALE_COLD
+#  define USCALE_COLD
+#endif
+
 struct uscale_big {
     int n;                          /* limbs in use: w[n - 1] != 0, or
                                        n = 0 for zero */
@@ -852,8 +866,12 @@ limbs_shl(uint32_t *dst, const uint32_t *src, int n, unsigned int sh)
  * m < 0 is num < den: q = 0 and r = num. q has m + 1 <= 81 limbs, and u
  * the m + n + 1 <= 82 of its array. Returns 0, or -1 for den = 0, which the
  * callers never pass (exact_den >= 1); the check also tells the compiler
- * that n >= 1, so that it sees r written. */
-static int
+ * that n >= 1, so that it sees r written.
+ *
+ * It is cold (D-36): div_round_even calls it only when the denominator is
+ * not 1, and then a smaller out-of-line copy costs nothing measurable; it
+ * saves 557 bytes of object code. */
+static int USCALE_COLD
 big_divmod(const struct uscale_big *num, const struct uscale_big *den,
            struct uscale_big *q, struct uscale_big *r)
 {
