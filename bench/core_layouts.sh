@@ -4,9 +4,10 @@
 #
 #   bench/core_layouts.sh A/uscale.c B/uscale.c
 #
-# GCC places and pads code differently in every build, and on the
-# development machine that alone moves a core_bench row by up to 10%, even
-# for a function whose machine code is unchanged. So this builds core_bench
+# GCC places and pads code differently in every build, and that alone moves
+# a core_bench row by 1% to 2.5%, even for a function whose machine code is
+# unchanged (D-35; the 10% once put down to it was mostly core_ab.py's old
+# order bias). So this builds core_bench
 # from A and from B with four function and loop alignments, A/Bs each pair
 # with bench/core_ab.py (4 alternating runs), and prints each row's change
 # under every layout, then the median. Each source's own directory comes
