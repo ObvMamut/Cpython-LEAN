@@ -34,6 +34,11 @@ set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BASE=$ROOT/build/cpython
 DST=${USCALE_DST:-$ROOT/build/cpython-uscale}
+# git -C and GIT_INDEX_FILE below need an absolute path.
+case $DST in
+/*) ;;
+*)  DST=$PWD/$DST ;;
+esac
 case ${USCALE_MODES:-0} in
 0)   PATCHES="$ROOT/tools/dtoa_router.patch" ;;
 023) PATCHES="$ROOT/tools/dtoa_router.patch
@@ -63,7 +68,8 @@ die() {
 
 tree_diff() {
     git -C "$DST" diff --no-color --no-ext-diff --src-prefix=a/ \
-        --dst-prefix=b/ | grep -v '^index '
+        --dst-prefix=b/ >"$DST/.git/uscale-tree.diff" || return 1
+    grep -v '^index ' "$DST/.git/uscale-tree.diff" || true
 }
 
 # The diff the patches make, applied in order to the baseline in a scratch
@@ -72,14 +78,14 @@ tree_diff() {
 patch_diff() {
     idx=$DST/.git/uscale-index
     rm -f "$idx"
-    GIT_INDEX_FILE=$idx git -C "$DST" read-tree "$COMMIT"
+    GIT_INDEX_FILE=$idx git -C "$DST" read-tree "$COMMIT" || return 1
     for p in $PATCHES; do
-        GIT_INDEX_FILE=$idx git -C "$DST" apply --cached "$p" ||
-            die "$(basename "$p") does not apply"
+        GIT_INDEX_FILE=$idx git -C "$DST" apply --cached "$p" || return 1
     done
     GIT_INDEX_FILE=$idx git -C "$DST" diff --cached --no-color --no-ext-diff \
-        --src-prefix=a/ --dst-prefix=b/ | grep -v '^index '
+        --src-prefix=a/ --dst-prefix=b/ >"$idx.diff" || return 1
     rm -f "$idx"
+    grep -v '^index ' "$idx.diff"
 }
 
 setup() {
@@ -107,7 +113,11 @@ setup() {
     # the other USCALE_MODES, a stray edit), restore them to the baseline and
     # apply the patches again. index lines are left out, since their
     # abbreviation length may vary.
-    if [ "$(tree_diff)" != "$(patch_diff)" ]; then
+    # Both diffs go through variables so that a failing git stops the script
+    # (a failure inside [ "$(...)" ] would not).
+    want=$(patch_diff) || die "the patches do not apply to $COMMIT"
+    have=$(tree_diff) || die "git diff failed in $DST"
+    if [ "$have" != "$want" ]; then
         changed=$(git -C "$DST" diff --name-only)
         if [ -n "$changed" ]; then
             echo "cpython_uscale: restoring" $changed
@@ -118,6 +128,9 @@ setup() {
             git -C "$DST" apply "$p"
             echo "cpython_uscale: applied tools/$(basename "$p")"
         done
+        have=$(tree_diff) || die "git diff failed in $DST"
+        test "$have" = "$want" ||
+            die "$DST differs from the baseline plus the patches"
     fi
     echo "cpython_uscale: modes ${USCALE_MODES:-0} routed to uscale.c"
 }

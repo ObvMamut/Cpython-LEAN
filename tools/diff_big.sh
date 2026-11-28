@@ -9,8 +9,8 @@
 # subnormals in total, all modes, split into SHARDS processes with seeds
 # SEED, SEED + 1, ... The structured and boundary sets are left to the
 # ordinary run (--no-structured). Each shard writes its report to
-# build/diff_big/<multiply>-<shard>.log. Exits nonzero if any shard reports
-# a mismatch or fails.
+# build/diff_big/<multiply>-<shard>.log (DIFF_BIG_OUT=DIR writes to DIR
+# instead). Exits nonzero if any shard reports a mismatch or fails.
 #
 # Defaults: 10^9 patterns, 10^8 subnormals, 12 shards, seed 1000. On the
 # development machine that takes about 12 minutes per multiply path.
@@ -21,7 +21,7 @@ COUNT=${1:-1000000000}
 SUB=${2:-100000000}
 SHARDS=${3:-12}
 SEED=${4:-1000}
-OUT=$ROOT/build/diff_big
+OUT=${DIFF_BIG_OUT:-$ROOT/build/diff_big}
 mkdir -p "$OUT"
 status=0
 
