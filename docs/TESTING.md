@@ -63,6 +63,7 @@ make -C harness twins                             # c/uscale.c vs the Lean twins
 tools/cpython_uscale.sh test                      # patched CPython, mode 0 routed (PR 1): the float test subset
 USCALE_MODES=023 tools/cpython_uscale.sh fulltest -j16   # modes 0, 2 and 3 routed (PR 2): the whole suite
 tools/pr1.sh test                                 # PR 1 as sent: the mode 0 cut of c/, its patch, its build and checks
+tools/pr2.sh test                                 # PR 2 as sent, on top of PR 1: the same tree as USCALE_MODES=023
 build/cpython/python -I bench/bench_format.py     # timings, one interpreter at a time (bench/compare.py)
 ```
 
@@ -83,7 +84,7 @@ build/cpython/python -I bench/bench_format.py     # timings, one interpreter at 
 | `tests/py_format_diff.py` | Python-level output, `repr`, `str`, `e`/`f`/`g`/`%` and `round`, written to a file on each interpreter, for a byte comparison of the baseline with the patched build. |
 | `tools/cpython_uscale.sh` | Builds the pinned CPython with the router patches applied, then runs its tests. `USCALE_DST` and `USCALE_CONFIGURE` keep other configurations in their own trees. |
 | `tools/diff_big.sh` | The long differential run: diffcheck in parallel shards with consecutive seeds, on both multiply paths. |
-| `tools/pr1_core.py`, `tools/pr1.sh` | PR 1 as it would be sent. The script cuts the mode 0 code out of `c/` and fails if any function it keeps differs from `c/uscale.c`, or if the cut still mentions modes 2 and 3. `pr1.sh test` builds the patch and compares Python-level output with the baseline. |
+| `tools/pr1_core.py`, `tools/pr1.sh`, `tools/pr2.sh` | PR 1 and PR 2 as they would be sent. The script cuts the mode 0 code out of `c/` and fails if any function it keeps differs from `c/uscale.c`, or if the cut still mentions modes 2 and 3. `pr1.sh test` builds the patch and compares Python-level output with the baseline. `pr2.sh test` checks that PR 1 + PR 2 give exactly the tree `USCALE_MODES=023` builds and tests. |
 
 ### The M0 check
 

@@ -14,6 +14,8 @@ CPython      build/cpython-pr1, mode 0 routed: "All 15 tests OK ... run=3,363 sk
 pr1: Python-level output identical to the baseline, 480074 lines
 ```
 
+PR 2 is packaged the same way, on top of PR 1 (`tools/pr2.sh`, [PR2_DRAFT.md](PR2_DRAFT.md)): 4 files, 852 lines added and 31 removed. `tools/pr2.sh test`: "pr1.patch, then pr2.patch, apply to a fresh checkout" and "PR 1 + PR 2 are exactly the tree built and tested in build/cpython-uscale (modes 0, 2 and 3), NEWS entries aside". The full suite and the benchmarks above ran on that tree. They ran before the table header's banner comment was restamped, which is the only difference.
+
 **Mode 3 no longer computes the decimal exponent** (28 Nov 2026, [D-23](DECISIONS.md#d-23--2026-11-28--mode-3-without-the-decimal-exponent)). One uscale call at p = ndigits when the shift is in range, the empty result or the exact path otherwise, proven as `dtoa_mode3_fast_correct` (Mode3Fast.lean) with `DtoaMode3Correct` unchanged. Mode 3 is now faster than Gay's on every input class. Rerun by Claude on the committed code:
 
 ```
@@ -160,7 +162,7 @@ The one remaining warning is Lake's advice to add `module` to files that import 
 ## Next
 
 1. **Claude.**
-   - PR 2 packaged the same way, on top of PR 1, and a draft of PR 3 (deleting Gay's digit generation, strtod kept; in progress).
+   - A draft of PR 3: deleting Gay's digit generation, strtod kept (in progress).
    - Other platforms: i386, s390x (big endian) through QEMU, sanitizers, a free-threaded build (in progress).
    - The 10⁹ differential run, `tools/diff_big.sh` (in progress).
 2. **The owner, whenever there is time.** None of this blocks Claude.
