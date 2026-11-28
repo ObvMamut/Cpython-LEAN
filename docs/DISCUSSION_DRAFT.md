@@ -30,11 +30,11 @@ The plan is three small PRs: mode 0 first, then modes 2 and 3, then deleting the
 
 | `repr(x)` | random bits | financial | scientific | integer |
 |---|---|---|---|---|
-| current dtoa.c | 882 | 230 | 230 | 361 |
-| uscale | 133 | 79 | 115 | 88 |
-| speedup | 6.6× | 2.9× | 2.0× | 4.1× |
+| current dtoa.c | 877 | 230 | 229 | 349 |
+| uscale | 131 | 80 | 117 | 89 |
+| speedup | 6.7× | 2.9× | 2.0× | 3.9× |
 
-Formatting with `'g'` and `'e'` (mode 2, PR 2) is 1.9 to 3.7 times faster, and with `'f'` or `round(x, n)` (mode 3, PR 2) 1.2 to 5.7 times, on the same four classes (the full table is in `docs/STATUS.md`).
+Formatting with `'g'` and `'e'` (mode 2, PR 2) is 1.9 to 3.7 times faster, and with `'f'` or `round(x, n)` (mode 3, PR 2) 1.2 to 5.8 times, on the same four classes (the full table is in `docs/STATUS.md`).
 
 **What is proven.** In Lean 4 with Mathlib, against an exact rational model of binary64 and of round to nearest, ties to even:
 - for every finite double, the shortest printer returns the shortest decimal that rounds back to it, the closest such decimal, with ties to the even digit (`short_correct`);

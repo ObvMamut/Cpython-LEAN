@@ -28,7 +28,7 @@ CPython      build/cpython-pr1, mode 0 routed: "All 15 tests OK ... run=3,363 sk
 pr1: Python-level output identical to the baseline, 480074 lines
 ```
 
-PR 2 is packaged the same way, on top of PR 1 (`tools/pr2.sh`, [PR2_DRAFT.md](PR2_DRAFT.md)): 4 files, 854 lines added and 34 removed. `tools/pr2.sh test`: "pr1.patch, then pr2.patch, apply to a fresh checkout" and "PR 1 + PR 2 are exactly the tree built and tested in build/cpython-uscale (modes 0, 2 and 3), NEWS entries aside". After D-26 (no mode 0 fallback in PR 1, the three patches regenerated) the full suite was rerun on exactly that tree: "463 tests OK ... run=52,811 ... Result: SUCCESS". The benchmarks above ran before D-26 and before some comment fixes; the code they timed differs only in the removed `if (n >= 0)` in mode 0.
+PR 2 is packaged the same way, on top of PR 1 (`tools/pr2.sh`, [PR2_DRAFT.md](PR2_DRAFT.md)): 4 files, 854 lines added and 34 removed. `tools/pr2.sh test`: "pr1.patch, then pr2.patch, apply to a fresh checkout" and "PR 1 + PR 2 are exactly the tree built and tested in build/cpython-uscale (modes 0, 2 and 3), NEWS entries aside". After D-26 (no mode 0 fallback in PR 1, the three patches regenerated) the full suite was rerun on exactly that tree: "463 tests OK ... run=52,811 ... Result: SUCCESS". The benchmarks above ran on that tree too.
 
 **PR 3 is drafted** (`tools/dtoa_pr3.patch`, [PR3_DRAFT.md](PR3_DRAFT.md), [D-25](DECISIONS.md#d-25--2026-11-28--pr-3-other-modes-assert-then-return-null)). It deletes Gay's digit generation and the fallback from dtoa.c, 713 lines out and 28 in: `dtoa.o` drops from 28,215 to 17,119 bytes of code. `_Py_dg_strtod` and the 19 functions it reaches stay byte-identical; Claude checked that every function but `_Py_dg_dtoa` is unchanged from the baseline and only `d2b` and `lo0bits` are gone. Rerun by Claude in `build/cpython-pr3`:
 
@@ -74,16 +74,16 @@ build        gcc 14.2 -O2 -std=c11 -Wall -Wextra -pedantic -Werror -Wconversion 
 
 The C agent reported, not rerun by Claude: 585,883,823 calls per multiply path with 10^8 random patterns and 10^7 random subnormals, 0 mismatches; Lean vs C on 1,054,886 cases; the full suite with only mode 0 routed, SUCCESS; Python-level output byte-identical to the baseline on 480,074 lines; UBSan (trap mode) and valgrind clean; five deliberately broken cores each caught.
 
-**M4, benchmarks** (28 Nov 2026, after D-23; i7-12700H, Linux, one pinned core, `auto-cpufreq` running; `bench/bench_format.py`, the minimum over 6 alternating rounds of 15 runs each, results in `build/bench/d23/`; min-based and median-based speedups agree within 9%). Baseline `build/cpython` against `build/cpython-uscale` with modes 0, 2 and 3 routed:
+**M4, benchmarks** (28 Nov 2026, on the final tree after D-26; i7-12700H, Linux, one pinned core, `auto-cpufreq` running; `bench/bench_format.py`, the minimum over 6 alternating rounds of 15 runs each, results in `build/bench/d26/`; min-based and median-based speedups agree within 9%). Baseline `build/cpython` against `build/cpython-uscale` with modes 0, 2 and 3 routed:
 
 | ns per call, base → new | random bits | financial | scientific | integer |
 |---|---|---|---|---|
-| `repr(x)` (mode 0) | 882 → 133, **6.6×** | 230 → 79, **2.9×** | 230 → 115, **2.0×** | 361 → 88, **4.1×** |
-| `f"{x:.17g}"` (mode 2) | 677 → 184, 3.7× | 298 → 127, 2.3× | 333 → 171, 1.9× | 292 → 121, 2.4× |
-| `f"{x:.4f}"` (mode 3) | 2039 → 356, 5.7× | 149 → 110, 1.4× | 221 → 141, 1.6× | 287 → 146, 2.0× |
-| `round(x, 2)` (mode 3) | 2417 → 577, 4.2× | 170 → 144, 1.2× | 260 → 183, 1.4× | 378 → 215, 1.8× |
+| `repr(x)` (mode 0) | 877 → 131, **6.7×** | 230 → 80, **2.9×** | 229 → 117, **2.0×** | 349 → 89, **3.9×** |
+| `f"{x:.17g}"` (mode 2) | 674 → 182, 3.7× | 294 → 126, 2.3× | 332 → 173, 1.9× | 269 → 125, 2.1× |
+| `f"{x:.4f}"` (mode 3) | 2027 → 350, 5.8× | 149 → 109, 1.4× | 221 → 139, 1.6× | 286 → 147, 1.9× |
+| `round(x, 2)` (mode 3) | 2401 → 576, 4.2× | 170 → 141, 1.2× | 271 → 182, 1.5× | 379 → 213, 1.8× |
 
-- Mode 0, which is PR 1, is 2 to 6.6 times faster. Mode 2 is 1.9 to 3.7 times faster, and mode 3 1.2 to 5.7 times.
+- Mode 0, which is PR 1, is 2 to 6.7 times faster. Mode 2 is 1.9 to 3.7 times faster, and mode 3 1.2 to 5.8 times. The run after D-23 (`build/bench/d23/`) agrees within a few percent.
 - Before D-23, mode 3 was slower than Gay's on scientific `.4f` (0.85×), integer `.4f` (0.57×) and scientific `round` (0.89×).
 - Mode 3's slowest remaining inputs take the exact path with a denominator other than 1, such as integers in [2^47, 2^48) at `.4f`, through bit-by-bit division (D-23).
 - Code size: `c/uscale.c` has 716 code lines and 20.5 KB of object code, 12.8 KB of it the table; dtoa.c has 1,978 code lines and 27.0 KB, but that includes `strtod`, which stays.
