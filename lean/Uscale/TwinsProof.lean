@@ -13,7 +13,9 @@ What this file proves:
   fixed_width b n = fixed_width_q (unpack64 b) n;
 * `fixed_correct : FixedCorrect fixed_width`;
 * `dtoa_mode0_correct`, `dtoa_mode2_correct`, `dtoa_mode3_correct`: the router twin `dtoa`
-  meets SPEC_01 to SPEC_04 (`DtoaMode0Correct` and so on, Spec.lean).
+  meets SPEC_01 to SPEC_04 (`DtoaMode0Correct` and so on, Spec.lean). Mode 3 is
+  `dtoa_mode3_fast_correct` (Mode3Fast.lean), which makes its own uscale call exact the same
+  way, with `shiftOk` tested by the router itself.
 
 How. Every uscale call is exact (`uscale_correct_of_shiftOk`, FastRange.lean) once its input
 x is a 63- or 64-bit multiple of 2^9 and the shift is in range:
@@ -199,8 +201,8 @@ theorem dtoa_mode2_correct : DtoaMode2Correct dtoa :=
   dtoa_mode2_correct_of fixed_width fixed_correct
 
 /-- **The router meets SPEC_03 and SPEC_04 in mode 3**, for every pattern and every C `int`
-ndigits. -/
+ndigits: mode 3 is `dtoa_mode3_fast` (Mode3Fast.lean). -/
 theorem dtoa_mode3_correct : DtoaMode3Correct dtoa :=
-  dtoa_mode3_correct_of fixed_width fixed_correct
+  dtoa_mode3_fast_correct
 
 end Uscale

@@ -189,6 +189,19 @@ The review (D-20) noted that rnd₆₄ is a model this project wrote itself. Lea
 
 These theorems are about core's logical definitions, not about the C behind `@[extern]`. CoreModel.lean uses `decide +kernel` once, on the 23-entry power-of-ten table of `Float.ofScientific`'s fast path, as D-14 allows. This was a stretch item in ROADMAP.md.
 
+### D-23 · 2026-11-28 · Mode 3 without the decimal exponent
+
+D-21 left mode 3 slower than Gay's code on some inputs: it computed j = ⌊log₁₀ |x|⌋ with a 2,100-bit comparison on every call, only to count the digits for FixedWidth. Mode 3 does not need j. Its place is fixed by the caller (k = −ndigits after the clamp), so one uscale call at p = ndigits gives the rounded value directly whenever the shift is in range. `dtoa_mode3_fast` (Mode3Fast.lean) has four cases, with (m, e) = unpack64 |x| and s = −(e + log2_pow10 p + 3):
+1. **p < −309:** |x| < 10^309 rounds to 0. The result is empty.
+2. **p ≤ 400, s > 63:** x · 10^p < 1/4. The result is empty.
+3. **p ≤ 400, 1 ≤ s ≤ 63:** that is `shiftOk e p`, so uscale is exact (`uscale_correct_of_shiftOk`). d = round(⟨x · 10^p⟩) is x rounded at 10^k, with trailing zeros stripped. d = 0 is the empty result.
+4. **Otherwise** (s ≤ 0, or p > 400): the exact path at k. Its result is never zero.
+
+- **The statement is unchanged.** `dtoa_mode3_correct : DtoaMode3Correct dtoa` is now `dtoa_mode3_fast_correct`. `mode3_fast_exact_fits` gives the 2,560-bit bound for case 4. The first router, `dtoa_mode3`, stays in Router23.lean with its own proof; nothing calls it.
+- **The exact path skips the long division when the denominator is 1** (`div_round_even_one`). After the place clamp that is k ≤ min(0, q) for x = mant · 2^q (`exact_den_eq_one`). At `.4f` it covers every normal x ≥ 2^48, which case 4 otherwise sends through bit-by-bit division.
+- **Mode 2 keeps j** for n ≥ 19 only, as before. FixedWidth for n ≤ 18 never needed it.
+- **What is still slow:** case 4 with a denominator other than 1, for example integers in [2^47, 2^48) at `.4f` and long fractional output, still uses bit-by-bit division. Word-sized division when both operands fit would cover it. Left for later.
+
 ## Open
 
 | Question | Decide in |

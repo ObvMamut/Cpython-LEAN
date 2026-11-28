@@ -4,6 +4,22 @@ Update this at the end of every session ([CLAUDE.md](../CLAUDE.md#how-a-session-
 
 ## Now
 
+**Mode 3 no longer computes the decimal exponent** (28 Nov 2026, [D-23](DECISIONS.md#d-23--2026-11-28--mode-3-without-the-decimal-exponent)). One uscale call at p = ndigits when the shift is in range, the empty result or the exact path otherwise, proven as `dtoa_mode3_fast_correct` (Mode3Fast.lean) with `DtoaMode3Correct` unchanged. Mode 3 is now faster than Gay's on every input class. Rerun by Claude on the committed code:
+
+```
+check.sh     Build completed successfully (18310 jobs); ok: 62 theorems, axioms within propext,
+             Classical.choice, Quot.sound; no forbidden terms; regenerated header identical; all checks passed
+diffcheck    modes 0, 2, 3, seed 2026: structured, boundaries, 4,000,000 random, 1,000,000 subnormal,
+             314,547 hard cases and their negations: "diffcheck: OK, all 61746807 calls matched",
+             native and forced portable multiply (3 min 57 s for both)
+twins        seed 31: 242,886 cases, 0 mismatches, "lean_twin_check: OK, the C and the Lean twins agree
+             on every case" (the new D set puts mode 3 at the edges of its four cases)
+CPython      modes 0, 2, 3 routed: full suite "463 tests OK ... run=52,811 skipped=2,888 ... Result: SUCCESS"
+             (90 s, -j16); make smelly OK
+build        gcc -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow: clean, also with
+             -DUSCALE_PORTABLE_MUL and -DNDEBUG (clang is not installed here; CI's clang job has not run)
+```
+
 **M3 is done, and the C for M5 is written** (27 Nov 2026, night). The C core is committed (`e1586a3`, [D-21](DECISIONS.md#d-21--2026-11-27--the-c-core)). It is translated from the Lean twins, and modes 0, 2 and 3 match Gay's dtoa byte for byte. Rerun by Claude:
 
 ```
@@ -19,17 +35,18 @@ build        gcc 14.2 -O2 -std=c11 -Wall -Wextra -pedantic -Werror -Wconversion 
 
 The C agent reported, not rerun by Claude: 585,883,823 calls per multiply path with 10^8 random patterns and 10^7 random subnormals, 0 mismatches; Lean vs C on 1,054,886 cases; the full suite with only mode 0 routed, SUCCESS; Python-level output byte-identical to the baseline on 480,074 lines; UBSan (trap mode) and valgrind clean; five deliberately broken cores each caught.
 
-**M4, benchmarks** (27 Nov 2026, i7-12700H, Linux, one pinned core, `auto-cpufreq` running; `bench/bench_format.py`, the minimum over 6 alternating rounds of 15 runs each; min-based and median-based speedups agree within a few percent). Baseline `build/cpython` against `build/cpython-uscale` with modes 0, 2 and 3 routed:
+**M4, benchmarks** (28 Nov 2026, after D-23; i7-12700H, Linux, one pinned core, `auto-cpufreq` running; `bench/bench_format.py`, the minimum over 6 alternating rounds of 15 runs each, results in `build/bench/d23/`; min-based and median-based speedups agree within 9%). Baseline `build/cpython` against `build/cpython-uscale` with modes 0, 2 and 3 routed:
 
 | ns per call, base → new | random bits | financial | scientific | integer |
 |---|---|---|---|---|
-| `repr(x)` (mode 0) | 863 → 129, **6.7×** | 229 → 78, **2.9×** | 225 → 108, **2.1×** | 351 → 85, **4.1×** |
-| `f"{x:.17g}"` (mode 2) | 675 → 178, 3.8× | 265 → 125, 2.1× | 325 → 166, 2.0× | 289 → 126, 2.3× |
-| `f"{x:.4f}"` (mode 3) | 2161 → 796, 2.7× | 137 → 130, 1.05× | 218 → 258, **0.85×** | 283 → 499, **0.57×** |
-| `round(x, 2)` (mode 3) | 2414 → 1076, 2.2× | 166 → 156, 1.06× | 266 → 298, **0.89×** | 377 → 236, 1.6× |
+| `repr(x)` (mode 0) | 882 → 133, **6.6×** | 230 → 79, **2.9×** | 230 → 115, **2.0×** | 361 → 88, **4.1×** |
+| `f"{x:.17g}"` (mode 2) | 677 → 184, 3.7× | 298 → 127, 2.3× | 333 → 171, 1.9× | 292 → 121, 2.4× |
+| `f"{x:.4f}"` (mode 3) | 2039 → 356, 5.7× | 149 → 110, 1.4× | 221 → 141, 1.6× | 287 → 146, 2.0× |
+| `round(x, 2)` (mode 3) | 2417 → 577, 4.2× | 170 → 144, 1.2× | 260 → 183, 1.4× | 378 → 215, 1.8× |
 
-- Mode 0, which is PR 1, is 2 to 6.7 times faster.
-- **Mode 3 is slower than Gay's on two classes.** It computes the decimal exponent with an exact big-integer comparison on every call, and 20-digit results (integers at `.4f`) take the exact path. A redesign that needs no exponent is in progress; until it lands, PR 2 should not go up.
+- Mode 0, which is PR 1, is 2 to 6.6 times faster. Mode 2 is 1.9 to 3.7 times faster, and mode 3 1.2 to 5.7 times.
+- Before D-23, mode 3 was slower than Gay's on scientific `.4f` (0.85×), integer `.4f` (0.57×) and scientific `round` (0.89×).
+- Mode 3's slowest remaining inputs take the exact path with a denominator other than 1, such as integers in [2^47, 2^48) at `.4f`, through bit-by-bit division (D-23).
 - Code size: `c/uscale.c` has 716 code lines and 20.5 KB of object code, 12.8 KB of it the table; dtoa.c has 1,978 code lines and 27.0 KB, but that includes `strtod`, which stays.
 
 
@@ -132,7 +149,6 @@ The one remaining warning is Lake's advice to add `module` to files that import 
 ## Next
 
 1. **Claude.**
-   - Mode 3 without the decimal exponent: one uscale call when the shift is in range, the empty result or the exact path otherwise, with its Lean twin and proof. Then rerun every suite and the benchmarks (in progress).
    - PR 1 as it would be sent: a patch against the pinned CPython with only mode 0's code in `Python/uscale.c`, a NEWS entry, and a draft PR description in `docs/`.
 2. **The owner, whenever there is time.** None of this blocks Claude.
    - Review the branch `autonomous`, then merge it into `main`. Start with the statements in `Spec.lean`, then the departures from Cox in PROOF.md and D-18's finding.
@@ -157,3 +173,5 @@ Nothing. Under rule 5, when a proof stalls for about an hour, write the obstacle
 - 2026-11-27 (night): the owner handed the project to Claude (D-15). Committed M0 to M2 on the branch `autonomous`.
 - 2026-11-27 (night): M1. Spec.lean (Claude's draft, D-16), checked against dtoa on 79,918 cases with eight mutation controls. Proved the rnd₆₄ theory, the logs and unpack64, and modes 2 and 3 at the exact level.
 - 2026-11-27 (night): M3/M5 Lean side closed. Short, the fast uscale (D-18), the word-level glue, the end to end router theorems, the spec reference (each statement has one solution), the buffer bounds. Spec.lean reviewed independently (D-20). C infrastructure (D-17), a CI workflow not yet run (D-19), benchmark scripts and a draft of the discussion post.
+- 2026-11-27 (night): the C core from the twins (D-21), the hard cases, rnd₆₄ against Lean core (D-22), the PR 1 draft.
+- 2026-11-28: mode 3 without the decimal exponent (D-23), proven; mode 3 is now faster than Gay's on every class.

@@ -21,7 +21,7 @@
 
 `_Py_dg_dtoa` in mode 0, which `repr(float)` and `str(float)` use, now gets its digits from a new file, `Python/uscale.c`. It implements Russ Cox's shortest printer ("Floating-Point Printing and Parsing Can Be Simple And Fast", 2026), which Go ships. The interface, the output and the memory contract (`_Py_dg_freedtoa`) are unchanged. Every other mode, and `_Py_dg_strtod`, still runs Gay's code.
 
-**Why:** `repr` is **TODO: 2.1 to 6.7 times** faster, depending on the input (numbers and command in the discussion thread). The new code is about 700 lines of C with no heap allocation and no floating point after the bits are read.
+**Why:** `repr` is **TODO: 2.0 to 6.6 times** faster, depending on the input (numbers and command in the discussion thread). The new code is about 700 lines of C with no heap allocation and no floating point after the bits are read.
 
 **Output is identical:** **TODO: rerun on main.** On the pinned baseline, the new code matched `_Py_dg_dtoa` byte for byte on 10^8 random bit patterns, 10^7 random subnormals, every power of two and exponent boundary, and 314,547 doubles chosen as the hardest for each binade, on both the 128-bit multiply and the portable 32-bit path. The full test suite passes.
 

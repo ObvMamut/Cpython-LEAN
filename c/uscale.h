@@ -56,7 +56,8 @@ int uscale_dtoa_short(double x, char *buf, int *decpt);
  * or bufsize below USCALE_FIXED_BUFSIZE. buf and *decpt are then
  * unspecified. For modes 2 and 3 with a large enough buffer it never fails:
  * the only other failure, a big integer above its capacity, is ruled out by
- * Uscale.exact_calls_fit (lean/Uscale/Router23.lean). */
+ * Uscale.exact_calls_fit (lean/Uscale/Router23.lean) in mode 2 and
+ * Uscale.mode3_fast_exact_fits (lean/Uscale/Mode3Fast.lean) in mode 3. */
 int uscale_dtoa_fixed(double x, int mode, int ndigits, char *buf,
                       size_t bufsize, int *decpt);
 

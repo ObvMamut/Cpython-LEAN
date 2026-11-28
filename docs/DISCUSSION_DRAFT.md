@@ -16,7 +16,7 @@ Hi all. Following the floatium thread on faster float formatting, I've been work
 
 **What changes.** `_Py_dg_dtoa` becomes a router.
 - Mode 0 (`repr`, `str`) goes to Cox's shortest printer.
-- Modes 2 and 3 (`'e'`, `'f'`, `'g'` formatting and `round(x, n)`) go to his fixed-width printer when at most 18 digits are needed. Longer requests go to a small exact path on fixed-size integers.
+- Modes 2 and 3 (`'e'`, `'f'`, `'g'` formatting and `round(x, n)`) go to his fixed-width printer: one uscale call, when at most 18 digits are needed in mode 2 and whenever the scaling fits in mode 3. Everything else goes to a small exact path on fixed-size integers.
 - Special values, the 53-bit precision brackets and the `_Py_dg_freedtoa` contract stay as they are.
 - Parsing, `_Py_dg_strtod`, is not touched.
 
@@ -30,11 +30,11 @@ The plan is three small PRs: mode 0 first, then modes 2 and 3, then deleting the
 
 | `repr(x)` | random bits | financial | scientific | integer |
 |---|---|---|---|---|
-| current dtoa.c | 863 | 229 | 225 | 351 |
-| uscale | 129 | 78 | 108 | 85 |
-| speedup | 6.7× | 2.9× | 2.1× | 4.1× |
+| current dtoa.c | 882 | 230 | 230 | 361 |
+| uscale | 133 | 79 | 115 | 88 |
+| speedup | 6.6× | 2.9× | 2.0× | 4.1× |
 
-Formatting with `'g'` and `'e'` (mode 2, PR 2) is 2 to 3.8 times faster. **TODO: mode 3 (`'f'`, `round`) after the current rework; it is slower than dtoa.c on two input classes today, and PR 2 waits for that.**
+Formatting with `'g'` and `'e'` (mode 2, PR 2) is 1.9 to 3.7 times faster, and with `'f'` or `round(x, n)` (mode 3, PR 2) 1.2 to 5.7 times, on the same four classes (the full table is in `docs/STATUS.md`).
 
 **What is proven.** In Lean 4 with Mathlib, against an exact rational model of binary64 and of round to nearest, ties to even:
 - for every finite double, the shortest printer returns the shortest decimal that rounds back to it, the closest such decimal, with ties to the even digit (`short_correct`);

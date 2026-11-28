@@ -9,8 +9,8 @@ flowchart LR
   F --> S
   A["_PyOS_ascii_strtod"] --> S
   R{"_Py_dg_dtoa<br/>router"} -->|"mode 0"| SH["Short"]
-  R -->|"modes 2, 3<br/>n ≤ 18"| FW["FixedWidth"]
-  R -->|"modes 2, 3<br/>n > 18"| EX["Exact"]
+  R -->|"mode 2, n ≤ 18<br/>mode 3, shift in range"| FW["FixedWidth"]
+  R -->|"mode 2, n > 18<br/>mode 3, otherwise"| EX["Exact"]
   S["_Py_dg_strtod<br/>Gay's code, unchanged"]
 ```
 
@@ -26,17 +26,14 @@ The replacement produces only the digit string, decpt and sign ([SPEC.md](SPEC.m
 
 1. **Special values first.** Zero, -0.0, Infinity and NaN get exactly dtoa.c's outputs (SPEC_01).
 2. **Mode 0** goes to Short.
-3. **Modes 2 and 3** compute three things in order:
-   1. The decimal exponent, j = ⌊log₁₀ x⌋.
-   2. The digit count n.
-      - Mode 2: n = ndigits, at least 1 (SPEC_02).
-      - Mode 3: n = j + 1 + ndigits. When n ≤ 0, the answer is empty or a single carried digit, and this case is handled explicitly (SPEC_03).
-   3. The path: FixedWidth if n ≤ 18, otherwise Exact.
+3. **Mode 2** has n = ndigits digits, at least 1 (SPEC_02). FixedWidth takes n ≤ 18. For n ≥ 19 the decimal exponent j = ⌊log₁₀ x⌋ gives the place j + 1 − n for Exact. If rounding carries up to 10^n, the result renormalizes to one digit and decpt grows by 1.
+4. **Mode 3** rounds at the place k = −ndigits after the clamp (SPEC_03). It needs no j ([D-23](DECISIONS.md#d-23--2026-11-28--mode-3-without-the-decimal-exponent)). With s the shift of one uscale call at p = ndigits:
+   - p < −309, or s > 63: x rounds to 0, and the result is empty;
+   - 1 ≤ s ≤ 63: one uscale call gives x rounded at 10^k, and a result of 0 is empty;
+   - otherwise (s ≤ 0, or p > 400): Exact at k.
+5. **Finish.** Strip trailing zeros, set decpt and sign, and allocate the result (see [Result buffer](#result-buffer)).
 
-   If rounding carries up to 10^n, the result renormalizes to one digit and decpt grows by 1.
-4. **Finish.** Strip trailing zeros, set decpt and sign, and allocate the result (see [Result buffer](#result-buffer)).
-
-j is computed exactly by `decimal_exponent`: one big-integer comparison with a power of ten (`pow10_le`), covered by `decimal_exponent_eq`. Being off by one in j would change n. The comparison is slow, about 2,100 bits; a faster exact j is left for later ([D-21](DECISIONS.md#d-21--2026-11-27--the-c-core)).
+j is computed exactly by `decimal_exponent`: one big-integer comparison with a power of ten (`pow10_le`), covered by `decimal_exponent_eq`. Being off by one in j would change n. The comparison is slow, about 2,100 bits, but only mode 2 with n ≥ 19 needs it.
 
 ## The three paths
 
@@ -45,13 +42,14 @@ j is computed exactly by `decimal_exponent`: one big-integer comparison with a p
 - Returns the shortest digits that round trip, and the closest of those, with dtoa.c's tie rule.
 - Covered by `short_correct`.
 
-**FixedWidth (modes 2 and 3, n ≤ 18).**
+**FixedWidth (mode 2, n ≤ 18; mode 3 with the shift in range).**
 - Cox's fixed width printer.
 - Returns n correctly rounded digits, ties to even, from one uscale call.
 - Covered by `fixed_correct`.
+- Mode 3 makes the same single uscale call with p chosen by the caller instead of by a digit count. Covered by `dtoa_mode3_fast_correct`.
 
-**Exact (modes 2 and 3, n > 18).**
-- This path is rare and needs no speed.
+**Exact (mode 2 with n > 18, mode 3 when the shift is out of range).**
+- In mode 2 this path is rare. In mode 3 it is not: a large x with many decimals lands here, such as an integer above 2^48 at `.4f`. Those have a denominator of 1 after the clamp, and the C skips the division for them (D-23).
 - x = m × 2^q has a finite decimal expansion. So the digits are round_even(x × 10^s) for the right power s, computed with integers.
 - It is about 150 lines, and close to its own specification.
 - Covered by `exact_path_correct`.
@@ -127,8 +125,8 @@ Three mechanisms tie the C to the Lean definitions. **None of them is a proof**,
 | Question | Decided in |
 |---|---|
 | The name of the upstream C file. The patches use `Python/uscale.c` for now. | PR 1 |
-| A faster exact j for mode 3 (D-21). | later |
+| Word-sized division in the exact path, for its remaining slow inputs (D-23). | later |
 
-Decided in M3: the Lean twins run in a subprocess under the interpreter (D-21). Decided in M5: j by one exact comparison (D-21).
+Decided in M3: the Lean twins run in a subprocess under the interpreter (D-21). Decided in M5: j by one exact comparison (D-21), and mode 3 without j (D-23).
 
 Decided in M0: the harness links a pinned CPython build statically and starts an interpreter, so `_PyDtoa_Init` sets up the pools ([D-11](DECISIONS.md#d-11--2026-11-27--the-harness-links-a-pinned-cpython-build)).

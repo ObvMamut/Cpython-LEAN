@@ -8,8 +8,9 @@ tools/cpython_uscale.sh applies both when USCALE_MODES=023.
   Infinity, NaN and zero, with the sign already set and cleared from u, modes
   2 and 3 call uscale_dtoa_fixed with ndigits as the caller gave it. The core
   applies mode 2's max(1, ndigits) and mode 3's clamp to +-(INT_MAX - 1024)
-  itself (Uscale.dtoa_mode2, Uscale.dtoa_mode3 in lean/Uscale/Router23.lean),
-  so nothing above it changes. The digits, at most 767 of them, go through a
+  itself (Uscale.dtoa_mode2 in lean/Uscale/Router23.lean,
+  Uscale.dtoa_mode3_fast in lean/Uscale/Mode3Fast.lean), so nothing above it
+  changes. The digits, at most 767 of them, go through a
   USCALE_FIXED_BUFSIZE buffer on the stack and nrv_alloc, that is rv_alloc,
   so _Py_dg_freedtoa keeps working (docs/SPEC.md, SPEC_05) and *rve is set.
   An empty result is mode 3's no_digits case: "" with *decpt = -ndigits after
@@ -17,7 +18,7 @@ tools/cpython_uscale.sh applies both when USCALE_MODES=023.
 - The fallback to Gay's code on a negative return is there for symmetry with
   mode 0. The core returns a negative value only for a buffer below
   USCALE_FIXED_BUFSIZE or a big integer above 2560 bits, which
-  Uscale.exact_calls_fit rules out.
+  Uscale.exact_calls_fit and Uscale.mode3_fast_exact_fits rule out.
 - Modes 1, 4 and 5 to 9, which CPython never uses, still take Gay's path.
   No build file changes: tools/dtoa_router.patch adds uscale.c already.
 
