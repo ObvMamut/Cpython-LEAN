@@ -8,14 +8,18 @@ need j. With (m, e) = unpack64 a, so v = |x| = m · 2^e and 2^63 ≤ m < 2^64, t
 k = −p after the clamp (p = clampNdigits nd), lp = log2_pow10 p and the shift
 s = −(e + lp + 3):
 1. p < −309: v < 2^1024 < 10^309, so v rounds to 0 at 10^k, k ≥ 310 (`roundAt_eq_zero`).
-2. p ≤ 400 and 1 ≤ s ≤ 63, which is `shiftOk e p`: one uscale call gives
+2. p ≤ 341 and 1 ≤ s ≤ 63, which is `shiftOk e p`: one uscale call gives
    ⟨v · 10^p⟩, and Cox's round of it is roundAt v k (`fast_round_eq`). d = 0 is the empty
-   result; otherwise d · 10^k with its trailing zeros stripped.
-3. p ≤ 400 and s ≥ 64: v · 10^p < 2^(e+64) · 2^(lp+1) = 2^(62 − s) ≤ 1/4, so v rounds to 0
+   result; otherwise d · 10^k with its trailing zeros stripped. shiftOk also needs p ≥ −308,
+   the C table's lower end: at p = −309, s = 1024 − e ≥ 64 since e ≤ 960
+   (`unpack64_exp_range`), so case 3 takes it.
+3. p ≤ 341 and s ≥ 64: v · 10^p < 2^(e+64) · 2^(lp+1) = 2^(62 − s) ≤ 1/4, so v rounds to 0
    (`roundAt_zero_of_shift`).
 4. Otherwise the exact path at k. Its result is nonzero: for s ≤ 0,
-   v · 10^p ≥ 2^(e+63) · 2^lp = 2^(60 − s) ≥ 2^60 (`roundAt_pos_of_shift`); for p > 400,
-   v · 10^p ≥ 2^−1074 · 10^401 > 1 (`roundAt_pos_of_gt`).
+   v · 10^p ≥ 2^(e+63) · 2^lp = 2^(60 − s) ≥ 2^60 (`roundAt_pos_of_shift`); for p > 341,
+   v · 10^p ≥ 2^−1074 · 10^342 > 1 (`roundAt_pos_of_gt`). The bound 341 is the C table's
+   upper end (PackedTable.lean): above it, s ≤ −2 for every e ≥ −1137, so the fast path
+   could never run there.
 Case 2 is FixedWidth's single uscale call with p chosen by the caller instead of by the
 digit count; it replaces both FixedWidth and the n = 0 rounding of the first router.
 
@@ -52,7 +56,7 @@ def dtoa_mode3_fast (b : ℕ) (nd : ℤ) : DtoaOut :=
     let p := clampNdigits nd
     let k := -p
     if p < -309 then ⟨"", k, signBit b⟩
-    else if p ≤ 400 then
+    else if p ≤ 341 then
       let m := (unpack64 a).1
       let e := (unpack64 a).2
       let lp := log2_pow10 p
@@ -65,6 +69,22 @@ def dtoa_mode3_fast (b : ℕ) (nd : ℤ) : DtoaOut :=
     else dtoa_digits (exact_path a k) (signBit b)
 
 /-! ## Facts about unpack64 and the scaled value -/
+
+/-- unpack64's exponent on a positive finite pattern: e ∈ [−1085, 960] for a normal,
+e = −1074 − (64 − size (mant b)) ∈ [−1137, −1086] for a subnormal. -/
+theorem unpack64_exp_range {b : ℕ} (hE : expField b < 2047) (hm : 0 < mant b) :
+    -1137 ≤ (unpack64 b).2 ∧ (unpack64 b).2 ≤ 960 := by
+  by_cases h : expField b = 0
+  · rw [unpack64_subnormal h hm]
+    have h1 := size_mant_le h
+    have h2 : 0 < Nat.size (mant b) := Nat.size_pos.mpr hm
+    dsimp only
+    omega
+  · rw [unpack64_normal h]
+    have h1 := neg1074_le_expo b
+    have h2 := expo_le hE
+    dsimp only
+    omega
 
 /-- unpack64's m has at least 11 zero bits at the bottom: mant · 2^11 for a normal, and
 mant · 2^(64 − size mant) with size mant ≤ 52 for a subnormal. -/
@@ -183,8 +203,8 @@ theorem roundAt_pos_of_shift {a : ℕ} (hm : 0 < mant a) {p : ℤ} (h1 : -642 �
   have hq : (1 : ℚ) ≤ 2 ^ (e + lp + 63) := one_le_zpow₀ (by norm_num) (by omega)
   linarith
 
-/-- Case 4, p > 400: v · 10^p ≥ 2^−1074 · 10^401 > 1, so v rounds to at least 1. -/
-theorem roundAt_pos_of_gt {a : ℕ} (hm : 0 < mant a) {p : ℤ} (h : 400 < p) :
+/-- Case 4, p > 341: v · 10^p ≥ 2^−1074 · 10^342 > 1, so v rounds to at least 1. -/
+theorem roundAt_pos_of_gt {a : ℕ} (hm : 0 < mant a) {p : ℤ} (h : 341 < p) :
     0 < roundAt (magnitude a) (-p) := by
   apply roundAt_pos_of_le
   rw [zpow_neg, div_inv_eq_mul]
@@ -195,11 +215,11 @@ theorem roundAt_pos_of_gt {a : ℕ} (hm : 0 < mant a) {p : ℤ} (h : 400 < p) :
     have : (2 : ℚ) ^ (-1074 : ℤ) ≤ 2 ^ expo a := zpow_le_zpow_right₀ (by norm_num) hq
     have : (0 : ℚ) < 2 ^ (-1074 : ℤ) := zpow_pos (by norm_num) _
     nlinarith
-  have h2 : (10 : ℚ) ^ (401 : ℤ) ≤ 10 ^ p := zpow_le_zpow_right₀ (by norm_num) (by omega)
-  have h3 : (1 : ℚ) ≤ 2 ^ (-1074 : ℤ) * 10 ^ (401 : ℤ) := by
+  have h2 : (10 : ℚ) ^ (342 : ℤ) ≤ 10 ^ p := zpow_le_zpow_right₀ (by norm_num) (by omega)
+  have h3 : (1 : ℚ) ≤ 2 ^ (-1074 : ℤ) * 10 ^ (342 : ℤ) := by
     rw [zpow_neg, ← div_eq_inv_mul, le_div_iff₀ (zpow_pos (by norm_num) _), one_mul]
-    exact_mod_cast (by decide +kernel : (2 : ℕ) ^ 1074 ≤ 10 ^ 401)
-  have h5 : (0 : ℚ) ≤ 10 ^ (401 : ℤ) := (zpow_pos (by norm_num) _).le
+    exact_mod_cast (by decide +kernel : (2 : ℕ) ^ 1074 ≤ 10 ^ 342)
+  have h5 : (0 : ℚ) ≤ 10 ^ (342 : ℤ) := (zpow_pos (by norm_num) _).le
   have h6 := mul_le_mul h1 h2 h5 (magnitude_pos hm).le
   linarith
 
@@ -227,13 +247,16 @@ theorem dtoa_mode3_fast_correct : ∀ b, b < 2 ^ 64 → ∀ nd : ℤ, -2 ^ 31 �
     by_cases h1 : p < -309
     · rw [ite_eq_left h1, ite_eq_left (roundAt_zero_of_lt hE hm h1)]
     · rw [ite_eq_right h1]
-      by_cases h2 : p ≤ 400
+      by_cases h2 : p ≤ 341
       · rw [ite_eq_left h2]
         by_cases h3 : 63 < -((unpack64 a).2 + log2_pow10 p + 3)
         · rw [ite_eq_left h3, ite_eq_left (roundAt_zero_of_shift hm (by omega) (by omega) h3)]
         · rw [ite_eq_right h3]
           by_cases h4 : 1 ≤ -((unpack64 a).2 + log2_pow10 p + 3)
           · rw [ite_eq_left h4]
+            -- p ≥ −308: at p = −309, lp = −1027 and s = 1024 − e ≥ 64, as e ≤ 960.
+            have he := (unpack64_exp_range hE hm).2
+            have hl : log2_pow10 p = p * 108853 / 32768 := by unfold log2_pow10; norm_num
             have hsh : shiftOk (unpack64 a).2 p = true := by
               simp only [shiftOk, Bool.and_eq_true, decide_eq_true_eq]; omega
             have hd := fast_round_eq hm hsh
@@ -252,7 +275,7 @@ theorem dtoa_mode3_fast_correct : ∀ b, b < 2 ^ 64 → ∀ nd : ℤ, -2 ^ 31 �
             rw [ite_eq_right (show ¬ roundAt (magnitude a) (-p) = 0 by omega)]
             exact hexact hpos
       · rw [ite_eq_right h2]
-        have hpos := roundAt_pos_of_gt hm (by omega : 400 < p)
+        have hpos := roundAt_pos_of_gt hm (by omega : 341 < p)
         rw [ite_eq_right (show ¬ roundAt (magnitude a) (-p) = 0 by omega)]
         exact hexact hpos
 

@@ -22,9 +22,9 @@ x is a 63- or 64-bit multiple of 2^9 and the shift is in range:
 * the inputs: unpack64 returns 2^63 ≤ m < 2^64 with 2^z ∣ m, z = short_z m e ≥ 11
   (`short_unpack`, `short_z_eq`); then Fast.lean's `fast_input_*` lemmas cover m, max and min,
   and min = 2^63 − 2^9 for a skewed power of two;
-* the shift: unpack64's e lies in [−1137, 960] (`unpack64_exp_range`), and on that range each of
-  Short's three ways of choosing p, and FixedWidth's p for 1 ≤ n ≤ 18, passes `shiftOk`
-  (FastRange.lean's kernel-checked tables).
+* the shift: unpack64's e lies in [−1137, 960] (`unpack64_exp_range`, Mode3Fast.lean), and on
+  that range each of Short's three ways of choosing p, and FixedWidth's p for 1 ≤ n ≤ 18,
+  passes `shiftOk` (FastRange.lean's kernel-checked tables).
 Logs.lean's `log10_pow2_eq` covers e + 63 ∈ [−1074, 1023].
 
 What this does not say: anything about the C itself. The C follows these twins line by line;
@@ -46,23 +46,9 @@ theorem uscale_eq_toNat {x : ℕ} {e p : ℤ} (hx1 : 2 ^ 62 ≤ x) (hx2 : x < 2 
   have := uscale_correct_of_shiftOk x e p hx1 hx2 hx9 h
   omega
 
-/-! ## What unpack64 returns -/
+/-! ## What unpack64 returns
 
-/-- unpack64's exponent on a positive finite pattern: e ∈ [−1085, 960] for a normal,
-e = −1074 − (64 − size (mant b)) ∈ [−1137, −1086] for a subnormal. -/
-theorem unpack64_exp_range {b : ℕ} (hE : expField b < 2047) (hm : 0 < mant b) :
-    -1137 ≤ (unpack64 b).2 ∧ (unpack64 b).2 ≤ 960 := by
-  by_cases h : expField b = 0
-  · rw [unpack64_subnormal h hm]
-    have h1 := size_mant_le h
-    have h2 : 0 < Nat.size (mant b) := Nat.size_pos.mpr hm
-    dsimp only
-    omega
-  · rw [unpack64_normal h]
-    have h1 := neg1074_le_expo b
-    have h2 := expo_le hE
-    dsimp only
-    omega
+unpack64's exponent range, `unpack64_exp_range`, is in Mode3Fast.lean, whose router needs it. -/
 
 theorem unpack64_normal' {b : ℕ} :
     expField b ≠ 0 → (unpack64 b).1 = mant b * 2 ^ 11 ∧ (unpack64 b).2 = expo b - 11 := by

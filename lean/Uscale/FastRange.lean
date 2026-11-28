@@ -7,17 +7,17 @@ and `func FixedWidth` (fpfmt/fpfmt.go:96–110 and 198–232).
 
 What this file proves.
 * `uscale_correct_of_shiftOk`: `uscale_correct` with lp = log2_pow10 p, the C's choice, and
-  its range hypotheses folded into one Boolean `shiftOk e p`: |p| ≤ 400 and
-  1 ≤ s = −(e + log2_pow10 p + 3) ≤ 63.
+  its range hypotheses folded into one Boolean `shiftOk e p`: p in the C table's range
+  [−308, 341] (inside `uscale_correct`'s |p| ≤ 400) and 1 ≤ s = −(e + log2_pow10 p + 3) ≤ 63.
 * `shiftOk` for every e that unpack64 returns, in each of the four ways the two printers
   choose p, checked by the kernel:
   - FixedWidth, p = n − 1 − log10_pow2 (e + 63), e ∈ [−1137, 960], n ∈ [1, 18]
-    (`fixed_shiftOk`); there s ranges over [1, 60];
+    (`fixed_shiftOk`); there p ranges over [−307, 341] and s over [1, 60];
   - Short, normal, p = −log10_pow2 (e + 11), e ∈ [−1085, 960] (`short_shiftOk_normal`);
   - Short, skewed, p = −skewed (e + 11), e ∈ [−1084, 960] (`short_shiftOk_skewed`);
   - Short, subnormal, z = 11 + (−1085 − e), p = −log10_pow2 (e + z), e ∈ [−1137, −1086]
     (`short_shiftOk_subnormal`); there p = 324 always.
-  In Short s ranges over [5, 58].
+  In Short p ranges over [−292, 324] and s over [5, 58].
 
 Relies on: Logs.lean (`log10_pow2`, `log2_pow10`, `skewed`, `pe_eq_log2_pow10`), Fast.lean
 (`uscale_correct`). No `native_decide`.
@@ -29,9 +29,10 @@ import Uscale.Logs
 
 namespace Uscale
 
-/-- |p| ≤ 400, the table range, and the shift s = −(e + log2_pow10 p + 3) is in [1, 63]. -/
+/-- p ∈ [−308, 341], the C table's range (PackedTable.lean), and the shift
+s = −(e + log2_pow10 p + 3) is in [1, 63]. -/
 def shiftOk (e p : ℤ) : Bool :=
-  decide (-400 ≤ p) && decide (p ≤ 400) && decide (1 ≤ -(e + log2_pow10 p + 3)) &&
+  decide (-308 ≤ p) && decide (p ≤ 341) && decide (1 ≤ -(e + log2_pow10 p + 3)) &&
     decide (-(e + log2_pow10 p + 3) ≤ 63)
 
 /-- **The fast uscale is exact**, with lp = log2_pow10 p as the C computes it. -/
@@ -40,7 +41,7 @@ theorem uscale_correct_of_shiftOk (x : ℕ) (e p : ℤ) (hx1 : 2 ^ 62 ≤ x) (hx
     (uscale x (prescale e p (log2_pow10 p)) : ℤ) = uscaleQ x e p := by
   simp only [shiftOk, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
-  refine uscale_correct x e p _ hx1 hx2 hx9 (abs_le.mpr ⟨h1, h2⟩) ?_ h3 h4
+  refine uscale_correct x e p _ hx1 hx2 hx9 (abs_le.mpr ⟨by omega, by omega⟩) ?_ h3 h4
   rw [pe_eq_log2_pow10 (by omega) (by omega)]
   ring
 

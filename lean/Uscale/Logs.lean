@@ -18,9 +18,10 @@ What this file proves, each on the largest symmetric range [−R, R] where it is
 
 The failures are proven too (`log10_pow2_ne_log`, and so on), so each range is the largest
 symmetric one. The needed ranges: Short calls log10Pow2 and skewed at e + z ∈ [−1074, 971],
-FixedWidth calls log10Pow2 at e + 63 ∈ [−1074, 1023], and log2Pow10 runs over the table,
-p ∈ [−400, 400]. Finally, the table exponent of Scale.lean is pe p = log2_pow10 p − 127 on
-[−642, 642] (`pe_eq_log2_pow10`).
+FixedWidth calls log10Pow2 at e + 63 ∈ [−1074, 1023], and log2Pow10 runs over the range of
+`uscale_correct`, p ∈ [−400, 400]. The C calls it on less: the packed table's p ∈ [−308, 341]
+(PackedTable.lean) and mode 3's router at p ∈ [−309, 341] (Mode3Fast.lean). Finally, the table
+exponent of Scale.lean is pe p = log2_pow10 p − 127 on [−642, 642] (`pe_eq_log2_pow10`).
 
 How: for each x in range the kernel checks, with natural numbers only, that the twin's value
 k satisfies b^k ≤ A / B < b^(k+1), where A / B is the argument as a fraction of naturals
@@ -198,7 +199,7 @@ theorem pe_eq_log (p : ℤ) : pe p = Int.log 2 ((10 : ℚ) ^ p) - 127 := by
   ring
 
 /-- **M2's exponent is log2_pow10**: pe p = log2_pow10 p − 127 on [−642, 642], which
-contains the table range [−400, 400]. -/
+contains the proofs' range [−400, 400] and the C table's [−308, 341]. -/
 theorem pe_eq_log2_pow10 {p : ℤ} (h1 : -642 ≤ p) (h2 : p ≤ 642) :
     pe p = log2_pow10 p - 127 := by
   rw [pe_eq_log, log2_pow10_eq h1 h2]
