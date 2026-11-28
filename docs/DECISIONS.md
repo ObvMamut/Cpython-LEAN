@@ -284,7 +284,7 @@ M6's first size step, tried and dropped.
 
 - **Why.** The exact path is fast because GCC inlines its small helpers into the loops that call them. The bytes and the speed are the same thing there.
 - **Not kept.** Each variant fails D-28's 3% rule, so `c/uscale.c` is unchanged.
-- **For the owner.** The `cold` variant alone would meet the size target with 1 KB to spare: after PR 3, 17,119 + 8,834 is 1,030 bytes less than today's `dtoa.o`. Its long fixed outputs, 22% to 79% slower, would still be 6 to 7 times faster than dtoa.c on random bits. Under D-28 it is not kept; the owner can choose otherwise.
+- **For the owner.** The `cold` variant alone would meet the size target with 1 KB to spare: after PR 3, 17,119 + 8,834 is 1,030 bytes less than today's `dtoa.o`. Its long fixed outputs, 22% to 79% slower in the core, would still be faster than dtoa.c through `_Py_dg_dtoa`: about 5 times on random bits at `.4f` (1,892 against about 377 ns), and 2 times on integers (187 against about 92 ns). Under D-28 it is not kept; the owner can choose otherwise.
 ## Open
 
 | Question | Decide in |
