@@ -635,8 +635,8 @@ fixed_path(uint64_t a, int n)
  * Uscale.mode3_fast_exact_fits (mode 3) prove that every numerator and
  * denominator the router builds is below 2^2560 = 80 limbs, and so are the
  * two sides of pow10_le (at most 10^309 * 2^1074 < 2^2101 and
- * (2^53 - 1) * 2^971 * 10^323 < 2^2098). The 81st limb holds 2r + 1 < 2 den
- * in big_divmod and q + 1 in div_round_even. 32-bit limbs, rather than the
+ * (2^53 - 1) * 2^971 * 10^323 < 2^2098). The 81st limb holds 2r < 2 den
+ * and q + 1 in div_round_even. 32-bit limbs, rather than the
  * 64-bit words of the fast path, keep every intermediate product and
  * quotient in a uint64_t on any C11 compiler. */
 #define USCALE_BIG_LIMBS 81
@@ -667,25 +667,6 @@ big_set_u64(struct uscale_big *a, uint64_t v)
     a->w[1] = (uint32_t)(v >> 32);
     a->n = 2;
     big_normalize(a);
-}
-
-/* Lean twin: Nat.size (Mathlib), the bit length of a
- * Covered by: none needed; tested with the exact path (below). */
-static int
-big_bit_length(const struct uscale_big *a)
-{
-    if (a->n == 0) {
-        return 0;
-    }
-    return 32 * (a->n - 1) + bit_length64(a->w[a->n - 1]);
-}
-
-/* Lean twin: Nat.testBit a i (core), bit i of a, i < 32 * a->n
- * Covered by: none needed; tested with the exact path (below). */
-static uint32_t
-big_bit(const struct uscale_big *a, int i)
-{
-    return (a->w[i / 32] >> (i % 32)) & 1;
 }
 
 /* Lean twin: compare on N (core): -1, 0 or 1 as a < b, a = b or a > b
@@ -786,28 +767,6 @@ big_shl(struct uscale_big *a, unsigned int s)
     return 0;
 }
 
-/* Lean twin: 2 * a + bit on N, bit 0 or 1
- * Covered by: none needed; tested with the exact path (below). */
-static int
-big_shl1_add(struct uscale_big *a, uint32_t bit)
-{
-    uint32_t carry = bit;
-
-    for (int i = 0; i < a->n; i++) {
-        uint32_t w = a->w[i];
-
-        a->w[i] = (uint32_t)(w << 1) | carry;
-        carry = w >> 31;
-    }
-    if (carry != 0) {
-        if (a->n == USCALE_BIG_LIMBS) {
-            return -1;
-        }
-        a->w[a->n++] = carry;
-    }
-    return 0;
-}
-
 /* Lean twin: a + f on N
  * Covered by: none needed; tested with the exact path (below). */
 static int
@@ -830,54 +789,125 @@ big_add_u32(struct uscale_big *a, uint32_t f)
     return 0;
 }
 
-/* Lean twin: a - b on N, for a >= b (no truncation)
- * Covered by: none needed; tested with the exact path (below). */
-static void
-big_sub(struct uscale_big *a, const struct uscale_big *b)
+/* Lean twin: a * 2^sh on N, limb by limb, for big_divmod's D1
+ * Covered by: none needed; tested by tests/big_test.c.
+ * dst[0..n-1] gets the low n limbs of src[0..n-1] * 2^sh, sh < 32, and the
+ * bits shifted out of the top limb are returned. */
+static uint32_t
+limbs_shl(uint32_t *dst, const uint32_t *src, int n, unsigned int sh)
 {
-    uint64_t borrow = 0;
+    uint32_t up = 0;
 
-    assert(big_cmp(a, b) >= 0);
-    for (int i = 0; i < a->n; i++) {
-        uint64_t bi = (i < b->n ? b->w[i] : 0) + borrow;
-        uint64_t ai = a->w[i];
+    for (int i = 0; i < n; i++) {
+        uint64_t t = (uint64_t)src[i] << sh;
 
-        a->w[i] = (uint32_t)(ai - bi);
-        borrow = ai < bi ? 1 : 0;
+        dst[i] = (uint32_t)t | up;
+        up = (uint32_t)(t >> 32);
     }
-    assert(borrow == 0);
-    big_normalize(a);
+    return up;
 }
 
 /* Lean twin: num / den and num % den on N, den >= 1
- * Covered by: none needed; tested with the exact path (below).
+ * Covered by: none needed; tested with the exact path (below), and against
+ *   a bit-by-bit reference by tests/big_test.c, which includes cases that
+ *   take the add-back step D6.
  *
- * Schoolbook binary long division. Before each step r < den; the step
- * takes r = 2r + (bit i of num) and subtracts den once if it can, which
- * sets bit i of q. So r stays below den, and 2r + 1 < 2 den fits the 81st
- * limb. */
+ * Knuth's Algorithm D (TAOCP vol. 2, 4.3.1) on 32-bit limbs (D-30). It
+ * finds one quotient limb per step, so the cost is about (m + 1) * n limb
+ * products, where the bit-by-bit loop it replaces cost one compare and
+ * subtract of n limbs per bit of num. With m = num->n - n:
+ * - D1: u and v are num and den shifted left by sh < 32, so that v's top
+ *   limb has its top bit set; u[m + n] holds the bits shifted out of num.
+ * - D3: for j = m down to 0, qhat = (u[j+n] * 2^32 + u[j+n-1]) / v[n-1],
+ *   lowered while it is 2^32 or more, or while qhat * v[n-2] > rhat * 2^32
+ *   + u[j+n-2]. Knuth shows it is then the quotient limb or one more. For
+ *   n = 1, v[n-2] and u[j+n-2] are taken as 0: qhat is then exact, since
+ *   u[j+1] < v[0].
+ * - D4: u[j..j+n] -= qhat * v, with unsigned borrows. Every product limb
+ *   plus carry is at most (2^32 - 1)^2 + 2^32 - 1 < 2^64.
+ * - D6: if that went below zero, qhat was one too large: add v back once;
+ *   the carry out of the top limb cancels the borrow.
+ * - D8: the remainder is u[0..n-1] shifted right by sh.
+ * m < 0 is num < den: q = 0 and r = num. q has m + 1 <= 81 limbs, and u
+ * the m + n + 1 <= 82 of its array. Returns 0, or -1 for den = 0, which the
+ * callers never pass (exact_den >= 1); the check also tells the compiler
+ * that n >= 1, so that it sees r written. */
 static int
 big_divmod(const struct uscale_big *num, const struct uscale_big *den,
            struct uscale_big *q, struct uscale_big *r)
 {
-    int nbits = big_bit_length(num);
+    uint32_t u[USCALE_BIG_LIMBS + 1], v[USCALE_BIG_LIMBS];
+    int n = den->n, m = num->n - den->n;
+    unsigned int sh;
+    uint64_t v2;
+    uint32_t down;
 
-    assert(den->n > 0);
-    q->n = (nbits + 31) / 32;
-    for (int i = 0; i < q->n; i++) {
-        q->w[i] = 0;
+    assert(n > 0 && den->w[n - 1] != 0);
+    if (n <= 0) {
+        return -1;
     }
-    r->n = 0;
-    for (int i = nbits - 1; i >= 0; i--) {
-        if (big_shl1_add(r, big_bit(num, i)) < 0) {
-            return -1;
-        }
-        if (big_cmp(r, den) >= 0) {
-            big_sub(r, den);
-            q->w[i / 32] |= (uint32_t)1 << (i % 32);
-        }
+    if (m < 0) {
+        q->n = 0;
+        *r = *num;
+        return 0;
     }
+    /* D1 */
+    sh = (unsigned int)(32 - bit_length64(den->w[n - 1]));
+    limbs_shl(v, den->w, n, sh);
+    u[m + n] = limbs_shl(u, num->w, m + n, sh);
+    v2 = n > 1 ? v[n - 2] : 0;
+    for (int j = m; j >= 0; j--) {
+        /* D3 */
+        uint64_t top = (uint64_t)u[j + n] << 32 | u[j + n - 1];
+        uint64_t qhat = top / v[n - 1], rhat = top % v[n - 1];
+        uint64_t u2 = n > 1 ? u[j + n - 2] : 0;
+        uint64_t carry = 0, borrow = 0, sub;
+
+        while (qhat > UINT32_MAX || qhat * v2 > (rhat << 32 | u2)) {
+            qhat--;
+            rhat += v[n - 1];
+            if (rhat > UINT32_MAX) {
+                break;
+            }
+        }
+        /* D4 */
+        for (int i = 0; i < n; i++) {
+            uint64_t p = qhat * v[i] + carry;
+            uint64_t ui = u[i + j];
+
+            carry = p >> 32;
+            sub = (p & UINT32_MAX) + borrow;
+            u[i + j] = (uint32_t)(ui - sub);
+            borrow = ui < sub ? 1 : 0;
+        }
+        sub = carry + borrow;
+        borrow = u[j + n] < sub ? 1 : 0;
+        u[j + n] = (uint32_t)(u[j + n] - sub);
+        /* D6 */
+        if (borrow) {
+            qhat--;
+            carry = 0;
+            for (int i = 0; i < n; i++) {
+                uint64_t t = (uint64_t)u[i + j] + v[i] + carry;
+
+                u[i + j] = (uint32_t)t;
+                carry = t >> 32;
+            }
+            u[j + n] = (uint32_t)(u[j + n] + carry);
+        }
+        q->w[j] = (uint32_t)qhat;
+    }
+    q->n = m + 1;
     big_normalize(q);
+    /* D8, from the top limb down: ((uint64_t)u[i] << 32) >> sh is the bits
+       limb i passes to limb i - 1, and 0 for sh = 0. */
+    down = 0;
+    for (int i = n - 1; i >= 0; i--) {
+        r->w[i] = u[i] >> sh | down;
+        down = (uint32_t)(((uint64_t)u[i] << 32) >> sh);
+    }
+    r->n = n;
+    big_normalize(r);
     return 0;
 }
 
@@ -1101,21 +1131,21 @@ exact_path(uint64_t a, int64_t k, char *buf, size_t bufsize, int *kout)
  *
  * Returns 1 or 0, or -1 if a side would exceed the big integer capacity;
  * the callers' c in [-323, 309] and q in [-1074, 971] keep both sides below
- * 2^2101. */
+ * 2^2101.
+ *
+ * Differs in form: one of c.toNat and (-c).toNat is 0, so the C multiplies
+ * only the other side by 10^|c|; the products are the twin's (D-30). One
+ * call of big_mul_pow, rather than two, is inlined, and it comes before the
+ * shifts, so that its chunks multiply the smaller number. */
 static int
 pow10_le(uint64_t m, int q, int c)
 {
     struct uscale_big lhs, rhs;
 
     big_set_u64(&lhs, 1);
-    if (big_mul_pow(&lhs, 10, to_nat(c)) < 0
-        || big_shl(&lhs, to_nat(-q)) < 0)
-    {
-        return -1;
-    }
     big_set_u64(&rhs, m);
-    if (big_shl(&rhs, to_nat(q)) < 0
-        || big_mul_pow(&rhs, 10, to_nat(-c)) < 0)
+    if (big_mul_pow(c >= 0 ? &lhs : &rhs, 10, to_nat(c >= 0 ? c : -c)) < 0
+        || big_shl(&lhs, to_nat(-q)) < 0 || big_shl(&rhs, to_nat(q)) < 0)
     {
         return -1;
     }
