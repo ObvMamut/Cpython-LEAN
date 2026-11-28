@@ -64,6 +64,7 @@ tools/cpython_uscale.sh test                      # patched CPython, mode 0 rout
 USCALE_MODES=023 tools/cpython_uscale.sh fulltest -j16   # modes 0, 2 and 3 routed (PR 2): the whole suite
 tools/pr1.sh test                                 # PR 1 as sent: the mode 0 cut of c/, its patch, its build and checks
 tools/pr2.sh test                                 # PR 2 as sent, on top of PR 1: the same tree as USCALE_MODES=023
+USCALE_DST=$PWD/build/cpython-pr3 USCALE_MODES=pr3 tools/cpython_uscale.sh fulltest -j8   # PR 3's draft: Gay's digit generation removed
 build/cpython/python -I bench/bench_format.py     # timings, one interpreter at a time (bench/compare.py)
 ```
 
@@ -81,6 +82,7 @@ build/cpython/python -I bench/bench_format.py     # timings, one interpreter at 
 | `tests/lean_twin_check.c`, `tools/LeanTwinDump.lean` | The C against the Lean twins, from `unpack64` to the router, through the Lean interpreter ([D-21](DECISIONS.md#d-21--2026-11-27--the-c-core)). |
 | `tools/hard_cases.py` | The hardest printing cases for every binade, by exact search. |
 | `tests/mul_test.c` | `c/uscale_mul.h` against a reference built from 16-bit pieces. |
+| `tests/py_strtod_diff.py` | The bits of `float(s)` for about 900,000 decimal strings (hard cases, exact halfway points written out and nudged, random decimals), written to a file on each interpreter: PR 3 must leave the parser unchanged. |
 | `tests/py_format_diff.py` | Python-level output, `repr`, `str`, `e`/`f`/`g`/`%` and `round`, written to a file on each interpreter, for a byte comparison of the baseline with the patched build. |
 | `tools/cpython_uscale.sh` | Builds the pinned CPython with the router patches applied, then runs its tests. `USCALE_DST` and `USCALE_CONFIGURE` keep other configurations in their own trees. |
 | `tools/diff_big.sh` | The long differential run: diffcheck in parallel shards with consecutive seeds, on both multiply paths. |
@@ -123,6 +125,23 @@ The M0 aim was that the harness reproduces Python's own output (`repr`, `format`
 - **A 32-bit build**, for example `-m32` on x86.
 - **Big endian**, through QEMU user mode.
 - **MSVC (`_umul128`, `__umulh`).** There is no local machine for these paths. CPython's CI covers them at PR time, unless a Windows runner is set up earlier.
+
+## Other platforms
+
+The C core on other targets, under sanitizers, and in a free-threaded CPython. Claude added these on 28 Nov 2026.
+
+```sh
+tools/cross_check.sh      # 7 targets x 2 multiply paths: lean_twin_check --gen against x86_64's, and mul_test
+tools/sanitize_check.sh   # lean_twin_check under ASan + UBSan; diffcheck under UBSan, and ASan + UBSan
+USCALE_DST=$PWD/build/cpython-ft USCALE_CONFIGURE=--disable-gil USCALE_MODES=023 tools/cpython_uscale.sh test
+build/cpython-ft/python -I -X gil=0 tests/ft_stress.py   # 16 threads format the same floats, against one thread
+```
+
+- **The method.** `lean_twin_check --gen` writes each case with the core's answer, and needs only libc. The x86_64 output (gcc, `unsigned __int128`) is the reference, and the Lean twins agree with it on every case of the three runs. Every other build must reproduce it byte for byte, with the default multiply and with `USCALE_PORTABLE_MUL`, for three runs: the default, `--count 400000 --seed 7` and `--count 4000000 --seed 11`. Each run covers all twelve kinds of case.
+- **The targets.** i386 and armhf, 32-bit little endian, where the default is the portable multiply. powerpc, 32-bit big endian. aarch64, 64-bit little endian, with gcc and with Lean's clang. s390x and ppc64, 64-bit big endian.
+- **How.** Nothing is installed on the host. The compilers run in throwaway Debian containers (`docker run --rm`, no privileges): Debian's cross gcc 12 builds static binaries, and the host's `qemu-*` runs them in user mode. i386 is built by the i386 Debian image's own gcc and runs natively. Lean's clang has no s390x or ppc backend, so it builds only the aarch64 one. The host's gcc has no sanitizer runtimes, so the sanitized builds run in debian:trixie, whose gcc 14 and glibc 2.41 match the host's, so the pinned static libpython links.
+- **Not covered.** MSVC, as above. dtoa.c itself on the other targets: diffcheck needs a libpython for the target, so there only the core runs, against x86_64's answers.
+- **Found on the way.** lean_twin_check drew three kinds of case with two generator calls in one expression. C leaves their order unspecified, and gcc -O1 with ASan picked the other order, so it generated other cases. The calls are now sequenced, in the order that gave the reference, so the reference did not change.
 
 ## Benchmarks
 

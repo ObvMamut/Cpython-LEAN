@@ -18,6 +18,8 @@
 #   0    (the default) mode 0 only: tools/dtoa_router.patch, PR 1
 #   023  modes 0, 2 and 3: tools/dtoa_router.patch, then
 #        tools/dtoa_router_modes23.patch, PR 2
+#   pr3  as 023, then tools/dtoa_pr3.patch, which removes Gay's digit
+#        generation from dtoa.c: PR 3
 # Switching re-applies the patches; make then rebuilds dtoa.o and relinks.
 #
 # USCALE_SRC=DIR takes the four files from DIR instead of c/, to try a
@@ -36,7 +38,10 @@ case ${USCALE_MODES:-0} in
 0)   PATCHES="$ROOT/tools/dtoa_router.patch" ;;
 023) PATCHES="$ROOT/tools/dtoa_router.patch
               $ROOT/tools/dtoa_router_modes23.patch" ;;
-*)   echo "cpython_uscale: USCALE_MODES must be 0 or 023" >&2; exit 2 ;;
+pr3) PATCHES="$ROOT/tools/dtoa_router.patch
+              $ROOT/tools/dtoa_router_modes23.patch
+              $ROOT/tools/dtoa_pr3.patch" ;;
+*)   echo "cpython_uscale: USCALE_MODES must be 0, 023 or pr3" >&2; exit 2 ;;
 esac
 SRC=${USCALE_SRC:-$ROOT/c}
 FILES="uscale.c uscale.h uscale_mul.h uscale_pow10.h"

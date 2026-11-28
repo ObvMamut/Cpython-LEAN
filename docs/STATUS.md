@@ -16,6 +16,14 @@ pr1: Python-level output identical to the baseline, 480074 lines
 
 PR 2 is packaged the same way, on top of PR 1 (`tools/pr2.sh`, [PR2_DRAFT.md](PR2_DRAFT.md)): 4 files, 852 lines added and 31 removed. `tools/pr2.sh test`: "pr1.patch, then pr2.patch, apply to a fresh checkout" and "PR 1 + PR 2 are exactly the tree built and tested in build/cpython-uscale (modes 0, 2 and 3), NEWS entries aside". The full suite and the benchmarks above ran on that tree. They ran before the table header's banner comment was restamped, which is the only difference.
 
+**PR 3 is drafted** (`tools/dtoa_pr3.patch`, [PR3_DRAFT.md](PR3_DRAFT.md), [D-25](DECISIONS.md#d-25--2026-11-28--pr-3-other-modes-assert-then-return-null)). It deletes Gay's digit generation and the fallback from dtoa.c, 713 lines out and 28 in: `dtoa.o` drops from 28,215 to 17,119 bytes of code. `_Py_dg_strtod` and the 19 functions it reaches stay byte-identical; Claude checked that every function but `_Py_dg_dtoa` is unchanged from the baseline and only `d2b` and `lo0bits` are gone. Rerun by Claude in `build/cpython-pr3`:
+
+```
+CPython      USCALE_MODES=pr3 fulltest -j8: "463 tests OK ... run=52,811 skipped=2,888 ... Result: SUCCESS"; make smelly OK
+format       tests/py_format_diff.py --count 200000 --seed 77: identical to the baseline, 480,074 lines
+parse        tests/py_strtod_diff.py --count 200000 --seed 77: float(s) bits identical to the baseline, 600,079 strings
+```
+
 **Mode 3 no longer computes the decimal exponent** (28 Nov 2026, [D-23](DECISIONS.md#d-23--2026-11-28--mode-3-without-the-decimal-exponent)). One uscale call at p = ndigits when the shift is in range, the empty result or the exact path otherwise, proven as `dtoa_mode3_fast_correct` (Mode3Fast.lean) with `DtoaMode3Correct` unchanged. Mode 3 is now faster than Gay's on every input class. Rerun by Claude on the committed code:
 
 ```
@@ -162,7 +170,6 @@ The one remaining warning is Lake's advice to add `module` to files that import 
 ## Next
 
 1. **Claude.**
-   - A draft of PR 3: deleting Gay's digit generation, strtod kept (in progress).
    - Other platforms: i386, s390x (big endian) through QEMU, sanitizers, a free-threaded build (in progress).
    - The 10⁹ differential run, `tools/diff_big.sh` (in progress).
 2. **The owner, whenever there is time.** None of this blocks Claude.

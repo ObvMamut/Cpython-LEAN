@@ -211,6 +211,15 @@ PR 1 routes mode 0 only, so its `Python/uscale.c` should carry only mode 0's cod
 
 So the differential tests and the Lean twin check, which run `c/uscale.c`, cover every function in PR 1. `tools/pr1.sh` builds the patch against the pinned baseline from that cut, `tools/dtoa_router.patch` and a NEWS entry. `pr1.sh test` checks that the patch applies to a fresh checkout, builds it and runs its checks. The upstream file's comments name this repository by URL, because their file names (lean/…, docs/…) are relative to it.
 
+### D-25 · 2026-11-28 · PR 3: other modes assert, then return NULL
+
+PR 3's draft (`tools/dtoa_pr3.patch`, [PR3_DRAFT.md](PR3_DRAFT.md)) deletes Gay's digit generation and the fallback that D-21 kept. `_Py_dg_strtod` and the 19 functions it reaches stay byte-identical. That leaves the modes CPython never passes, 1 and 4 to 9. For a finite nonzero double in such a mode, `_Py_dg_dtoa` now fails `assert(0)` in a debug build and returns NULL in a release build, which its callers report as MemoryError. The special values keep their quick returns in every mode.
+- **Why not `Py_UNREACHABLE`:** it is undefined behaviour in a release build.
+- **Why not `Py_FatalError` or a Python exception:** the first kills the process over an argument to a private function with two callers. dtoa sets no exceptions, and both callers would overwrite one.
+- **Why not keep or emulate Gay's modes:** about 550 lines that nothing calls, and only modes 6 and 7 map exactly onto the new core.
+
+The cost is a misleading MemoryError in a release build if a future caller passes another mode; its debug-build tests would stop at the assertion. Upstream reviewers may prefer another choice, and it is one line to change.
+
 ## Open
 
 | Question | Decide in |
