@@ -494,6 +494,19 @@ The mode 0 router wrote the digits into an 18-byte buffer on the stack, then `nr
   - PR 3: the full suite SUCCESS (one more test skipped than in D-32's run, 2,889, none failed); 480,074 format lines and 600,079 strtod strings identical.
   - The C core did not change, so the twin check, diffcheck and the cross and sanitizer runs of D-32 still apply.
 
+### D-34 · 2026-11-28 · `pow10_entry` and `trim_zeros`: tried, none kept
+
+D-28 planned two timeboxed speed steps. Each variant was checked against dtoa.c with diffcheck, then timed by median over four layouts (`bench/core_layouts.sh`) against the current code. None gained 3% on its target row without costing more elsewhere, so the C stays as it is, and there is no new Lean.
+- **`pow10_entry`**, target random bits `short`:
+  - **A branchless select** between the small powers and the rebuilt entry, which then always does both multiplies: every `short` row slower, random bits +14.4%, financial +33.3% (one layout; not worth four).
+  - **The table loads first**, before the shift count: 72 bytes smaller, but random bits `short` +4.0%, and every random bits row +1.9% to +4.5%.
+  - D-27 had already ruled out dropping the small-power branch, at 3% to 9% slower.
+- **`trim_zeros`**, targets financial and integer `short`:
+  - gcc already compiles `x % 10^n == 0` to the multiply-by-inverse-and-rotate test the plan proposed: the current object has 7 `ror`s. So the only saving left is the quotient, which the test's rotated product already holds, in place of a second multiply.
+  - **That form** (`rotr(x · 5^−n mod 2^64, n) ≤ ⌊(2^64 − 1)/10^n⌋`, checked in Python on 200,000 values for each n): financial and scientific `short` run 7.5% and 7.8% fewer instructions, integer `short` 0.4%. In time, financial `short` −4.2%, but integer `short` +0.1%, and the mode 2 and 3 rows +2% to +6% with exactly the same instruction counts. gcc now splits `trim_zeros` and calls its tail out of line, which moves the code around the other paths. 164 bytes more.
+  - **The same, with the first test left as `x % 10`**: inlined whole again, but 280 bytes more, past D-28's allowance, and slower nearly everywhere: financial `short` −2.1%, every other row +0.6% to +5.4%.
+- Time spent: well inside the two hours for each.
+
 ## Open
 
 | Question | Decide in |
