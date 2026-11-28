@@ -66,17 +66,17 @@ On the pinned baseline `cb9d78f2`, with GCC 14.2.1 and CPython's release flags (
 
 | | Baseline | PR 1 + 2 | PR 3 |
 |---|---|---|---|
-| `dtoa.c`, lines | 2,855 | 2,878 | 2,193 |
-| `dtoa.c`, code lines | 1,978 | 1,992 | 1,433 |
-| `dtoa.o`, text bytes | 26,983 | 27,863 | 17,119 |
-| `_Py_dg_dtoa`, machine code bytes (`nm -S`) | 9,655 | 10,535 | 820 |
+| `dtoa.c`, lines | 2,855 | 2,884 | 2,199 |
+| `dtoa.c`, code lines | 1,978 | 1,997 | 1,438 |
+| `dtoa.o`, text bytes | 26,983 | 27,911 | 17,063 |
+| `_Py_dg_dtoa`, machine code bytes (`nm -S`) | 9,655 | 10,582 | 766 |
 | `_Py_dg_strtod`, machine code bytes | 9,981 | 9,981 | 10,545 |
-| `uscale.o`, text bytes | none | 12,409 | 12,409 |
-| `dtoa.o` + `uscale.o` | 26,983 | 40,272 | 29,528 |
+| `uscale.o`, text bytes | none | 10,830 | 10,830 |
+| `dtoa.o` + `uscale.o` | 26,983 | 38,741 | 27,893 |
 
-- PR 3 takes 685 lines (559 code lines) and 10,744 bytes of object code out of `dtoa.o`.
+- PR 3 takes 685 lines (559 code lines) and 10,848 bytes of object code out of `dtoa.o`.
 - `_Py_dg_strtod`'s machine code grows by 564 bytes although its source is unchanged. Once `_Py_dg_dtoa` stopped calling them, GCC inlines `quorem` and `diff` into it; neither is a separate symbol in the PR 3 object.
-- Overall, the two files together are 2,545 bytes larger than the baseline's `dtoa.o`. The powers of ten table is 1,048 bytes of `uscale.o`: every 16th entry, 5^r, and a 2-bit correction per entry, from which the code rebuilds the other entries. All 801 entries in full would be 12,816 bytes; with them, the two files were 13,948 bytes larger.
+- Overall, the two files together are 910 bytes larger than the baseline's `dtoa.o`. In a PGO+LTO build (`--enable-optimizations --with-lto`), as python.org's are made, the whole interpreter's text is 2,936 bytes smaller than the baseline's; LTO decides across the binary, so that figure is the binary's, not the two files'. The powers of ten table is 1,048 bytes of `uscale.o`: every 16th entry, 5^r, and a 2-bit correction per entry, from which the code rebuilds the other 650 entries it reads. Those 650 in full would be 10,400 bytes. An earlier version stored 801 entries in full, 12,816 bytes, and the two files were then 13,948 bytes larger.
 
 ## Checks run
 
@@ -108,6 +108,6 @@ Since gh-NNNNNN (PR 1) and gh-NNNNNN (PR 2), `_Py_dg_dtoa` gets its digits from 
 
 `_Py_dg_dtoa` is private, and its callers pass only modes 0, 2 and 3. For any other mode and a finite nonzero double it now fails an assertion in a debug build and returns NULL otherwise. Before, it ran Gay's mode.
 
-`dtoa.c` goes from 2,878 to 2,193 lines, and `dtoa.o` from 27,863 to 17,119 bytes of code. The output of float formatting and parsing is unchanged. **TODO: rerun on main.** On the pinned baseline the full test suite passes, and the formatting and parsing of about 1.6 million values match the unpatched interpreter byte for byte (commands in the linked repository).
+`dtoa.c` goes from 2,884 to 2,199 lines, and `dtoa.o` from 27,911 to 17,063 bytes of code. The output of float formatting and parsing is unchanged. **TODO: rerun on main.** On the pinned baseline the full test suite passes, and the formatting and parsing of about 1.6 million values match the unpatched interpreter byte for byte (commands in the linked repository).
 
 **AI disclosure:** the patch and this analysis were prepared by Claude (Anthropic) under rules kept in the project repository. I have reviewed every line of this PR and can explain it.

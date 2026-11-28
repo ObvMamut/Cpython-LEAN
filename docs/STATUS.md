@@ -5,26 +5,31 @@ Update this at the end of every session ([CLAUDE.md](../CLAUDE.md#how-a-session-
 ## Now
 
 **M6, on the branch `efficiency`** (28 Nov 2026, [D-28](DECISIONS.md#d-28--2026-11-28--m6-smaller-and-faster-in-proven-steps)). The owner asked whether the code could be made more efficient still. Each step is kept only under D-28's rules. Not pushed.
-- **D-29:** making the exact path `cold` was tried and dropped. It would meet the size target, but it costs 22% to 79% on long fixed outputs; the owner can choose it.
-- **[D-30](DECISIONS.md#d-30--2026-11-28--the-exact-path-divides-a-limb-at-a-time):** the exact path divides a 32-bit limb at a time (Knuth's Algorithm D), not bit by bit. It is C only, with no proof change.
-  - `.25g` was 2 to 4 times slower than dtoa.c. Through `_Py_dg_dtoa` it is now 1.9 to 2.9 times faster, and every row beats dtoa.c.
-  - `uscale.o` is 12,409 → 11,953 bytes, so PR 3 is 2,089 bytes over today's `dtoa.o` instead of 2,545.
-  - The new `tests/big_test.c` checks the division against the old method, including the add-back step.
-  - A warning found only by CPython's `-O3` build was fixed, and `pr1.sh` now also compiles at `-O3 -DNDEBUG`.
-  - D-30 lists the whole verification, which passed: diffcheck with the hard cases, `diff_big` at 10^8, cross and sanitizer checks, and the CPython suites with PR 1, 2 and 3.
-- **[D-31](DECISIONS.md#d-31--2026-11-28--the-table-covers-308-341):** the table covers p ∈ [−308, 341], the range the C reads: 650 entries, 1,048 bytes instead of 1,248.
-  - `shiftOk` and the packed table's kernel check now cover that range. No statement in Spec.lean changes.
-  - `uscale.o` is 11,761 bytes, so PR 3 is 1,897 bytes over today's `dtoa.o`.
-  - The P cases drew one random e per entry, so every later `--gen` case moved too, and `tests/gen_reference.sha256` was regenerated. The C agrees with Lean on all three runs.
-  - The same verification as D-30 passed.
-- **[D-32](DECISIONS.md#d-32--2026-11-28--digit_string-writes-two-digits-per-step):** `digit_string` writes two digits per division by 100. Its twin is new, in Digits.lean: `digit_string_eq` gives the specification's `digitString d` and `ndigits d`.
-  - The first form counted the digits from `bit_length64` first. It ran fewer instructions yet was up to 32% slower, because that binary search mispredicts on values of varying size. Found by testing one change at a time.
-  - The kept form has no count. Against the M6 start: random bits `short` −16.5%, integer −13% to −21%, financial −6% to −21%. The worst rows are scientific `short` +2.7% and random bits `.4f` +2.6%, within D-28's 3%.
-  - `uscale.o` is 11,223 bytes, so PR 3 is 1,359 bytes over today's `dtoa.o`.
-  - The sanitizer check caught an unsequenced pair of generator calls in the new test cases; fixed.
-- **[D-33](DECISIONS.md#d-33--2026-11-28--mode-0-writes-its-digits-in-place):** mode 0's router allocates the result first and has the core write into it, so `nrv_alloc`'s copy goes. Through `_Py_dg_dtoa` the `short` rows run 5% to 17% fewer instructions. PR 3 is now 1,303 bytes over today's `dtoa.o`.
-- **[D-34](DECISIONS.md#d-34--2026-11-28--pow10_entry-and-trim_zeros-tried-none-kept):** the timeboxed tries at `pow10_entry` and `trim_zeros` kept nothing. gcc already tests divisibility by multiplying by the inverse and rotating.
-  - **Measuring:** two builds of identical code differ by up to 10% on this machine. M6 judges rows by instruction count (`core_bench --row` under cachegrind) and by the median over four code layouts (`bench/core_layouts.sh`).
+- **Where it ended.**
+  - **Speed:** no `core_bench` row is slower than at the start of M6 (`build/m6/end/final/`). Core alone, by median over four layouts: random bits `short` −16.8%, `.17g` −17.5%, `.25g` −86.8%; financial −9% to −84%; scientific −3% to −80%; integer −4% to −22%. The rows closest to the start are random bits `.4f` (+0.3%) and round 2 (+0.6%). Through `_Py_dg_dtoa` the worst row is random bits round 2, +1.1%.
+  - **Size:** `uscale.o` is 12,409 → 10,830 bytes. After PR 3, `dtoa.o` + `uscale.o` is 27,893 bytes, **910 over** today's `dtoa.o`. The goal of "no bigger" is missed: closing it would take `cold` on the whole exact path, which costs long fixed outputs about 70% (D-36).
+  - **End to end** (`bench/bench_format.py`, each interpreter's fastest of 6 rounds, the order alternating; the speedup is the median of the per-round ratios). Against the baseline's dtoa.c, with modes 0, 2 and 3 routed:
+
+    | ns per call, base → new | random bits | financial | scientific | integer |
+    |---|---|---|---|---|
+    | `repr(x)` (mode 0) | 894 → 127, **7.0×** | 239 → 75, **3.2×** | 235 → 111, **2.0×** | 367 → 78, **4.7×** |
+    | `f"{x:.17g}"` (mode 2) | 694 → 190, 3.7× | 297 → 117, 2.4× | 340 → 176, 1.9× | 297 → 125, 2.3× |
+    | `f"{x:.4f}"` (mode 3) | 2243 → 357, 6.3× | 142 → 112, 1.3× | 227 → 139, 1.6× | 280 → 150, 2.0× |
+    | `round(x, 2)` (mode 3) | 2492 → 587, 4.2× | 173 → 145, 1.2× | 278 → 188, 1.5× | 386 → 191, 1.9× |
+
+    Against the M6 start, `repr` is 1.09× on random bits and financial values, 1.18× on integers and 1.01× on scientific ones, and the other rows 0.99× to 1.05×: M6's gains are a few nanoseconds in operations of 75 to 600 ns.
+  - **As python.org builds it** (`--enable-optimizations --with-lto`, baseline and PR 3, `build/m6/pgo/`): the PR 3 interpreter's text is **2,936 bytes smaller** than the baseline's (5,373,601 → 5,370,665; data +64 bytes). Only `dtoa.c` and `uscale.c` differ, but LTO decides across the whole binary, so this is the binary's change, not the two files'. `repr` is 1.9× to 7.7× faster, `.17g` 1.9× to 4.0×, `.4f` 1.4× to 4.5×, round 1.3× to 3.4×. Random bits `.4f` is slower there than in the `-O3` build, 498 against 357 ns: CPython's profile run rarely reaches the exact path on huge values, so GCC optimizes it for size.
+- **The steps.**
+  - **D-29:** the exact path `cold` was tried and dropped: random bits `.4f` +72%.
+  - **[D-30](DECISIONS.md#d-30--2026-11-28--the-exact-path-divides-a-limb-at-a-time):** the exact path divides a 32-bit limb at a time (Knuth's Algorithm D), not bit by bit. `.25g` was 2 to 4 times slower than dtoa.c; now every row beats it. C only, tested against the old method by `tests/big_test.c`.
+  - **[D-31](DECISIONS.md#d-31--2026-11-28--the-table-covers-308-341):** the table covers p ∈ [−308, 341], the range the C reads: 650 entries, 1,048 bytes instead of 1,248. `shiftOk` and the kernel check now cover that range.
+  - **[D-32](DECISIONS.md#d-32--2026-11-28--digit_string-writes-two-digits-per-step):** `digit_string` writes two digits per division by 100, with a new twin in Digits.lean (`digit_string_eq`). A first form that counted the digits from `bit_length64` was slower, because that binary search mispredicts on values of varying size.
+  - **[D-33](DECISIONS.md#d-33--2026-11-28--mode-0-writes-its-digits-in-place):** mode 0's router has the core write into the result, so `nrv_alloc`'s copy goes: the `short` rows run 5% to 17% fewer instructions through `_Py_dg_dtoa`.
+  - **[D-34](DECISIONS.md#d-34--2026-11-28--pow10_entry-and-trim_zeros-tried-none-kept):** `pow10_entry` and `trim_zeros` variants, first judged on the biased A/B.
+  - **[D-35](DECISIONS.md#d-35--2026-11-28--the-ab-was-biased-against-b):** `bench/core_ab.py` was biased against B by 2% to 7%. `auto-cpufreq` turns turbo on and off, and A always ran first. Now the order alternates and rows are compared in pairs; two copies of one binary read within 2%. Most of what D-30 put down to code layout was this.
+  - **[D-36](DECISIONS.md#d-36--2026-11-28--big_divmod-is-cold):** `big_divmod` is `cold` (`USCALE_COLD`, empty where `__has_attribute` is missing): 557 bytes, no row moves beyond ±2.1%.
+  - **[D-37](DECISIONS.md#d-37--2026-11-28--trim_zeros-tests-divisibility-by-an-inverse):** `trim_zeros` tests divisibility by multiplying by 5^−n and rotating, which also gives the quotient: financial `short` −6.1%, scientific `short` −4.7%, for 164 bytes. Its twin in TrimWord.lean is proven equal to `trim_zeros` below 2^64, by a general proof of the test.
+- **Measuring.** Each step is judged by instruction count (`core_bench --row` under cachegrind) and by the median over four code layouts (`bench/core_layouts.sh`), with D-35's A/B. On this machine the clock changes under `auto-cpufreq`; a fixed clock would be better, and is the owner's call.
 
 **The table is packed** (28 Nov 2026, [D-27](DECISIONS.md#d-27--2026-11-28--a-packed-table-of-powers-of-ten)). The owner asked whether the code could be smaller. The 12,816-byte table of 801 entries is now 1,248 bytes:
 - every 16th entry in full;
@@ -137,7 +142,7 @@ build        gcc 14.2 -O2 -std=c11 -Wall -Wextra -pedantic -Werror -Wconversion 
 
 The C agent reported, not rerun by Claude: 585,883,823 calls per multiply path with 10^8 random patterns and 10^7 random subnormals, 0 mismatches; Lean vs C on 1,054,886 cases; the full suite with only mode 0 routed, SUCCESS; Python-level output byte-identical to the baseline on 480,074 lines; UBSan (trap mode) and valgrind clean; five deliberately broken cores each caught.
 
-**M4, benchmarks** (28 Nov 2026, on the final tree after D-27; i7-12700H, Linux, one pinned core, `auto-cpufreq` running; `bench/bench_format.py`, the minimum over 6 alternating rounds of 15 runs each, results in `build/bench/d27/`; min-based and median-based speedups agree within 9%). Baseline `build/cpython` against `build/cpython-uscale` with modes 0, 2 and 3 routed:
+**M4, benchmarks** (superseded by M6's figures above, which use the A/B of D-35; 28 Nov 2026, on the final tree after D-27; i7-12700H, Linux, one pinned core, `auto-cpufreq` running; `bench/bench_format.py`, the minimum over 6 alternating rounds of 15 runs each, results in `build/bench/d27/`; min-based and median-based speedups agree within 9%). Baseline `build/cpython` against `build/cpython-uscale` with modes 0, 2 and 3 routed:
 
 | ns per call, base → new | random bits | financial | scientific | integer |
 |---|---|---|---|---|
@@ -253,11 +258,11 @@ The one remaining warning is Lake's advice to add `module` to files that import 
 ## Next
 
 1. **Claude.**
-   - M6 (ROADMAP.md):
-     - then the end-of-M6 runs.
-   - After M6, the stretch items in ROADMAP.md (CBMC, parsing).
+   - The stretch items in ROADMAP.md (CBMC, parsing).
 2. **The owner, whenever there is time.** None of this blocks Claude.
    - Review the branch `autonomous`, then merge it into `main`. Start with the statements in `Spec.lean`, then the departures from Cox in PROOF.md and D-18's finding.
+   - Decide about M6's branch `efficiency`, which is not pushed: push it and review it as a PR on top of `autonomous`, or leave it. Its new proofs are Digits.lean (D-32) and TrimWord.lean (D-37); Spec.lean is unchanged.
+   - Two of M6's calls are yours to revisit: `cold` on the whole exact path would meet the size goal for about 70% on long fixed outputs (D-36), and a fixed clock for benchmarks would remove D-35's cause.
    - Choose a licence for the repository (DECISIONS, Open).
    - Edit and make the discussion post (`docs/DISCUSSION_DRAFT.md`). Its figures need a rerun at the commit being posted.
 
@@ -287,3 +292,5 @@ Nothing. Under rule 5, when a proof stalls for about an hour, write the obstacle
 - 2026-11-28: `digit_string` two digits per step (D-32), with its twin proven; a slowdown traced to `bit_length64`'s branches; PR 3 is now 1,359 bytes over dtoa.o.
 - 2026-11-28: mode 0 writes its digits in place (D-33); PR 3 is now 1,303 bytes over dtoa.o.
 - 2026-11-28: `pow10_entry` and `trim_zeros` variants tried, none kept (D-34).
+- 2026-11-28: `core_ab.py`'s order bias found and fixed (D-35); `big_divmod` cold, 557 bytes (D-36); `trim_zeros` by an inverse, with TrimWord.lean (D-37).
+- 2026-11-28: M6 done. No row slower than at its start; `repr` 2.0 to 7.0 times dtoa.c's speed; PR 3 910 bytes over today's `dtoa.o`; `diff_big` at 10^9 on the final code.

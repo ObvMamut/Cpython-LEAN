@@ -26,17 +26,17 @@ The plan is three small PRs: mode 0 first, then modes 2 and 3, then deleting the
 - **TODO** random bit patterns per mode, structured inputs, the hardest cases for each exponent, and `round(x, n)` for n from −308 to 323, with 0 differences;
 - CPython's full test suite on the patched interpreter: **TODO**.
 
-**Speed.** Mode 0, which is what PR 1 changes, measured with `bench/bench_format.py` (the stdlib `timeit`, nanoseconds per call, the minimum over 6 alternating rounds of 15 runs; i7-12700H, Linux, one pinned core; **TODO: rerun at the commit being posted**):
+**Speed.** Mode 0, which is what PR 1 changes, measured with `bench/bench_format.py` (the stdlib `timeit`, nanoseconds per call, each interpreter's fastest of 6 rounds of 15 runs, the order alternating, and the speedup as the median of the per-round ratios; i7-12700H, Linux, one pinned core; **TODO: rerun at the commit being posted**):
 
 | `repr(x)` | random bits | financial | scientific | integer |
 |---|---|---|---|---|
-| current dtoa.c | 897 | 235 | 241 | 370 |
-| uscale | 140 | 82 | 124 | 92 |
-| speedup | 6.4× | 2.9× | 1.9× | 4.0× |
+| current dtoa.c | 894 | 239 | 235 | 367 |
+| uscale | 127 | 75 | 111 | 78 |
+| speedup | 7.0× | 3.2× | 2.0× | 4.7× |
 
-Formatting with `'g'` and `'e'` (mode 2, PR 2) is 1.9 to 3.2 times faster, and with `'f'` or `round(x, n)` (mode 3, PR 2) 1.2 to 6.3 times, on the same four classes (the full table is in `docs/STATUS.md`). In whole operations on 200,000 floats, `json.dumps` of prices with two decimals takes 17 ms instead of 38, of sensor-like readings 19 ms instead of 82; `f"{x:.3f}"` over the same values gains about 15%, since there the old code was already quick and Python's own formatting dominates.
+Formatting with `'g'` and `'e'` (mode 2, PR 2) is 1.9 to 3.7 times faster, and with `'f'` or `round(x, n)` (mode 3, PR 2) 1.2 to 6.3 times, on the same four classes (the full table is in `docs/STATUS.md`). In whole operations on 200,000 floats, `json.dumps` of prices with two decimals takes 17 ms instead of 38, of sensor-like readings 19 ms instead of 82; `f"{x:.3f}"` over the same values gains about 15%, since there the old code was already quick and Python's own formatting dominates.
 
-**Size.** The new code adds about 2.5 KB to the binary, code and table, once PR 3 removes Gay's digit generation, and 4.3 KB with PR 1 alone. Its table of powers of ten is packed into 1.0 KB: every 16th entry in full, and the code rebuilds the others, proven exact for all 650 it reads.
+**Size.** The new code adds about 0.9 KB of object code, code and table, once PR 3 removes Gay's digit generation, and 3.8 KB with PR 1 alone. In a PGO+LTO build the PR 3 interpreter is 2.9 KB smaller than today's. Its table of powers of ten is packed into 1.0 KB: every 16th entry in full, and the code rebuilds the others, proven exact for all 650 it reads.
 
 **What is proven.** In Lean 4 with Mathlib, against an exact rational model of binary64 and of round to nearest, ties to even:
 - for every finite double, the shortest printer returns the shortest decimal that rounds back to it, the closest such decimal, with ties to the even digit (`short_correct`);
