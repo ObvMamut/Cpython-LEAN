@@ -183,10 +183,6 @@ Keep two things from `uscale.c`'s header in mind. The twins compute on ℕ and �
 - Twin: Mathlib's `Nat.size`. No theorem is needed: the proofs use `Nat.size` itself.
 - Easy to get wrong: the length versus the index of the top bit. The last line adds the remaining bit. [H] gives 0 for 0, 1 for 1, 12 for 0x800 and 64 for 2^63.
 
-**`pow10_u64(n)`**: 10^n for 0 ≤ n ≤ 19.
-- Twin: `10 ^ n` in `trim_step`.
-- Easy to get wrong: 10^20 wraps, and only an `assert` guards against it. Its only caller, `trim_step`, passes 1, 2, 4 and 8. [H] gives pow10_u64(19) = 10000000000000000000.
-
 **`uscale_mul64(a, b, &lo)` and `uscale_mul64_portable`** (`uscale_mul.h`): the exact 128-bit product, as its high and low words.
 - Twin: `Uscale.uscale_mul64` = (a·b / 2^64, a·b % 2^64). No theorem: `tests/mul_test.c` checks the C against an independent product.
 - Easy to get wrong: the middle sum in the portable path. It adds three terms below 2^32 each, so it stays below 3 · 2^32 and cannot overflow. [H]: on the call traced in 2.10, both paths give hi `0x7083fdcc657e99c0` and lo `0x87c17f2daf460000`.
@@ -276,12 +272,20 @@ Keep two things from `uscale.c`'s header in mind. The twins compute on ℕ and �
 ### 2.6 `trim_step(n, xp)`, `trim_zeros(x, p)`
 
 - Computes x · 10^p with its trailing zeros removed. It cuts one zero or returns, then cuts 8, 4, 2 and 1, so at most 16 zeros.
-- Twins: `Uscale.trim_step`, `trim_zeros`. Theorems: `trim_step_spec`, and `trim_zeros_spec` for 0 < x with fewer than 17 trailing zeros.
+- The test for one cut of n zeros ([D-37](DECISIONS.md#d-37--2026-11-28--trim_zeros-tests-divisibility-by-an-inverse)): q is d · 5^−n mod 2^64, rotated right by n. 10^n divides d exactly when q ≤ (2^64 − 1) / 10^n, and q is then d / 10^n. The two constants are `uscale_inv5[n]` and `uscale_div10[n]`.
+- Twins: `Uscale.trim_step_word`, `trim_zeros_word` (TrimWord.lean). Theorems:
+  - `trim_test`, the test, for n = 1, 2, 4, 8 and x < 2^64;
+  - `trim_step_word_eq`, `trim_zeros_word_eq`: the twins equal `trim_step` and `trim_zeros` (UnroundedOps.lean) below 2^64;
+  - so `trim_step_spec` holds, and `trim_zeros_spec` for 0 < x with fewer than 17 trailing zeros.
 - [H]:
   - trim_zeros(10^15, −16) = (1, −1), as in trace 1;
-  - trim_zeros(1230000, 3) = (123, 7), and trim_zeros(10^16, 0) = (1, 16);
-  - outside the precondition, trim_zeros(10^17, 0) gives (10, 16).
-- Easy to get wrong: the precondition. Short passes dmax / 10, with dmax < 10^18 (the window facts in Short.lean's header), so there are at most 16 zeros.
+  - trim_zeros(1230000, 3) = (123, 7). The first cut: 1230000 · 5^−1 mod 2^64 is 246000, which rotates to 123000, so (123000, 4). The cuts of 8 and 4 fail: their q are 0x78a5f84cad57bc7f and 0x833333333333333f, above the bounds. The cut of 2: 123000 · 5^−2 is 4920, which rotates to 1230. The cut of 1 gives 123;
+  - trim_step(1, (15, 0)) keeps 15: 15 · 5^−1 is 3, which is odd, so the rotation puts its low bit at the top, 2^63 + 1;
+  - trim_zeros(10^16, 0) = (1, 16), and outside the precondition trim_zeros(10^17, 0) gives (10, 16).
+- Easy to get wrong:
+  - the precondition. Short passes dmax / 10, with dmax < 10^18 (the window facts in Short.lean's header), so there are at most 16 zeros;
+  - the rotation, `m >> n | m << (64 - n)`, with 1 ≤ n ≤ 8, so both shifts are defined;
+  - the tables have nine entries, indexed by n. Only 1, 2, 4 and 8 are read, and the others are 0.
 
 ### 2.7 `digit_string(d, buf)`, `dtoa_digits(r, buf, &decpt)`
 

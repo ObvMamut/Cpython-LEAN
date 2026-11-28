@@ -107,7 +107,7 @@ Most machines will never run the portable path. So a macro forces it on, and CI 
 
 ## Rules for the C
 
-- C11, PEP 7.
+- C11, PEP 7. The one compiler-specific feature is `USCALE_COLD`, GCC's and Clang's `cold` attribute behind `__has_attribute`, empty elsewhere (D-36).
 - No heap allocation in the fast path (Short and FixedWidth). The only allocation is the result buffer.
 - No global mutable state. The table is `const`.
 - No dependence on the floating point environment. After the fields are extracted from the bits, all arithmetic is on integers.
@@ -135,6 +135,6 @@ Three mechanisms tie the C to the Lean definitions. **None of them is a proof**,
 |---|---|
 | The name of the upstream C file. The patches use `Python/uscale.c` for now. | PR 1 |
 
-Decided in M6: word-sized division in the exact path, Knuth's Algorithm D (D-30); the table trimmed to the range the C reads (D-31); digit strings written two digits per division, with no digit count first, because the portable bit length mispredicts on values of varying size (D-32). Decided in M3: the Lean twins run in a subprocess under the interpreter (D-21). Decided in M5: j by one exact comparison (D-21), and mode 3 without j (D-23).
+Decided in M6: word-sized division in the exact path, Knuth's Algorithm D (D-30); the table trimmed to the range the C reads (D-31); digit strings written two digits per division, with no digit count first, because the portable bit length mispredicts on values of varying size (D-32); `big_divmod` marked cold, for 557 bytes (D-36); trailing zeros tested by a multiply by 5^−n and a rotation, which also gives the quotient (D-37). Decided in M3: the Lean twins run in a subprocess under the interpreter (D-21). Decided in M5: j by one exact comparison (D-21), and mode 3 without j (D-23).
 
 Decided in M0: the harness links a pinned CPython build statically and starts an interpreter, so `_PyDtoa_Init` sets up the pools ([D-11](DECISIONS.md#d-11--2026-11-27--the-harness-links-a-pinned-cpython-build)).

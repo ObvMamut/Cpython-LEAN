@@ -550,6 +550,7 @@ D-29 found the exact path's size and speed to be the same thing: GCC inlines its
 - `big_divmod` and `div_round_even` together save 94 more bytes, but spend about two of the three points of margin on the random bits rows. Not taken.
 - **The macro** (`USCALE_COLD`, at the top of section 10, so the PR 1 cut does not carry it): `__attribute__((cold))` where `__has_attribute(cold)` holds, empty elsewhere, as on MSVC. The test needs two `#if`s, since a compiler without `__has_attribute` would reject it in a `#if`. The empty branch was checked by preprocessing the block with `__has_attribute` renamed; MSVC itself runs in CI (`platforms.yml`) once the branch is pushed. CPython's model is `_Py_HOT_FUNCTION` (Include/pyport.h), placed the same way, after the return type.
 - GCC places the cold copy in `.text.unlikely`, as part of `exact_path.cold`.
+- **Instructions.** The size-optimized division runs more of them where it is called: random bits `.4f` and round 2 +1.1%, the `.25g` rows +3.9% to +5.5% (cachegrind, measured with D-37). Their times did not move beyond ±2%.
 - **No Lean**: an attribute changes no value. `big_divmod`'s comment says why it is cold.
 - **The size goal.** After PR 3, `dtoa.o` + `uscale.o` is 17,063 + 10,666 = 27,729 bytes, 746 over today's `dtoa.o`. Meeting it would take `cold` on `exact_path` or `big_digit_string`, which the random bits rows cannot afford.
 - **Verification**:
@@ -563,6 +564,53 @@ D-29 found the exact path's size and speed to be the same thing: GCC inlines its
   - `pr1.sh test`: SUCCESS, 480,074 lines identical; the PR 1 cut is unchanged, since section 10 is not in it;
   - `pr2.sh test`: equals the tested tree;
   - PR 3: the full suite SUCCESS; 480,074 format lines and 600,079 strtod strings identical; its `uscale.o` is 10,666 bytes.
+
+### D-37 · 2026-11-28 · `trim_zeros` tests divisibility by an inverse
+
+D-34 dropped this step on the biased A/B; measured again with the fix (D-35), it gains on the everyday rows it targets.
+- **The change** (C, `c/uscale.c`; PR 1 code):
+  - `trim_step` multiplies d by 5^−n mod 2^64, rotates the product right by n, and compares it with (2^64 − 1)/10^n. When 10^n divides d, the rotated product is d / 10^n, and it becomes the new d. `trim_zeros`'s first cut is the same test for n = 1.
+  - GCC already compiles `d % 10^n == 0` to this test, so the change saves the quotient's separate multiply and shift, on the chain of four dependent steps.
+  - Two tables of nine words, `uscale_inv5` and `uscale_div10`, for n = 1, 2, 4 and 8. With the calls inlined, GCC folds them into the code, so no table is emitted.
+- **Lean** (new: `lean/Uscale/TrimWord.lean`):
+  - `trim_step_word` and `trim_zeros_word` are the word-for-word twins, with `rotr64` the C's `m >> n | m << (64 - n)`.
+  - `trim_test_of_inv`: for any 1 ≤ n ≤ 63 and any inverse of 5^n mod 2^64, the test holds exactly when 10^n divides x < 2^64, and the rotated product is then x / 10^n. It is a general proof, not a check of values. `trim_test` applies it to the four table entries, which `decide +kernel` checks.
+  - `trim_step_word_eq`, `trim_zeros_word_eq`: for inputs below 2^64 the twins equal `trim_step` and `trim_zeros`. So `trim_step_spec`, `trim_zeros_spec` and `trim_zeros_twice` hold for the C, and no other proof changes. No statement in Spec.lean changes.
+  - 13 `example`s by `decide +kernel`, among them 2^64 − 6, whose quotient by 10 is the bound itself.
+  - Authorship: a subagent wrote the file to Claude's brief. Claude checked the definitions against the C, and the two constant tables against the C's byte for byte, and reran `check.sh`.
+- **Tests**: `lean_twin_check` has a new kind, `Z`, for `trim_step` against `trim_step_word`, at n = 1, 2, 4 and 8, on:
+  - the largest multiple of 10^n below 2^64, whose quotient is the bound, and its neighbours;
+  - multiples of 5^n that 2^n does not divide, and the reverse;
+  - powers near the top, 2^63 and 5^27, and fixed small values;
+  - count / 200 random values, and as many random multiples of 10^n, 5^n and 2^n each.
+
+  The `T` kind now calls the word twin too. The `Z` cases come after all the others, which stay byte for byte the same, and `tests/gen_reference.sha256` is regenerated.
+- **Size**: 164 bytes more, inside D-28's allowance: `uscale.o` 10,666 → 10,830. After PR 3, `dtoa.o` + `uscale.o` is 27,893 bytes, 910 over today's `dtoa.o`.
+- **Speed**, core alone, against D-36 (median over four layouts, with D-35's A/B), and instructions per call:
+
+  | Row | Time | Instructions |
+  |---|---|---|
+  | financial `short` | −6.1% | 338 → 312 |
+  | scientific `short` | −4.7% | 334 → 308 |
+  | integer `.17g` | −2.8% | 514 → 495 |
+  | scientific `.17g` | −2.8% | 476 → 464 |
+  | financial `.17g` | −1.7% | 464 → 458 |
+  | integer `short` | −0.3% | 385 → 383 |
+
+  No row is slower than +0.4%. Integer `short`, a target in D-28's plan, gains nothing: few random integers end in a zero, so `trim_zeros` rarely gets past its first test. Financial `short`, the other target, gains 6.1%, past D-28's 3%.
+- **The PR 1 cut.** `pow10_u64` now serves only FixedWidth, so `tools/pr1_core.py` leaves it out of PR 1 with the other helpers of modes 2 and 3, and rewords the new comment on `trim_zeros`.
+- **Verification**:
+  - `check.sh`: "ok: 70 theorems, axioms within propext, Classical.choice, Quot.sound"; all checks passed;
+  - first, the committed test cases on the new C: all three `--gen` runs reproduce the committed hashes in `tests/gen_reference.sha256`, so the C's answers did not change. Then the new runs begin with the old ones byte for byte and add 8,136, 32,136 and 320,136 `Z` lines;
+  - `lean_twin_check`: OK on 140,048, 512,048 and 4,976,048 cases; in the largest, 320,136 `Z` and 80,000 `T` cases with no mismatch. The chain's first try failed before comparing anything: `tools/LeanTwinDump.lean` did not import the new file. Fixed by the import;
+  - strict warnings at `-O2`, `-O3 -DNDEBUG` and with the portable multiply, for `c/uscale.c` and the PR 1 cut: clean;
+  - diffcheck with the hard cases: "OK, all 41753762 calls matched", both multiplies; `big_test` OK;
+  - `diff_big` at 10^9, seeds 4000..4011: 5,497,555,700 calls matched with each multiply, all 24 shards OK;
+  - `cross_check`: 48 of 48 runs identical; `sanitize_check`: OK;
+  - CPython, modes 0, 2 and 3: "463 tests OK ... Result: SUCCESS";
+  - `pr1.sh test`: SUCCESS, 480,074 lines identical; the patch is 874 added lines, from 859. The first cut failed loudly, as it is meant to: it rewords `trim_zeros`'s comment by exact text, and it would have kept the now unused `pow10_u64`;
+  - `pr2.sh test`: equals the tested tree;
+  - PR 3: the full suite SUCCESS; 480,074 format lines and 600,079 strtod strings identical; its `uscale.o` is 10,830 bytes.
 
 ## Open
 

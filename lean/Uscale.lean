@@ -30,3 +30,4 @@ import Uscale.TwinsProof
 import Uscale.SpecRef
 import Uscale.Bounds
 import Uscale.CoreModel
+import Uscale.TrimWord
