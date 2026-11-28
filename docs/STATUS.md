@@ -4,7 +4,7 @@ Update this at the end of every session ([CLAUDE.md](../CLAUDE.md#how-a-session-
 
 ## Now
 
-**M6, on the branch `efficiency`** (28 Nov 2026, [D-28](DECISIONS.md#d-28--2026-11-28--m6-smaller-and-faster-in-proven-steps)). The owner asked whether the code could be made more efficient still. Each step is kept only under D-28's rules. Not pushed.
+**M6** (28 Nov 2026, [D-28](DECISIONS.md#d-28--2026-11-28--m6-smaller-and-faster-in-proven-steps)). The owner asked whether the code could be made more efficient still. Each step is kept only under D-28's rules. It ran on the branch `efficiency`; at the owner's request (28 Nov 2026) it is merged into `autonomous` and pushed, and PR #1 takes it into `main`.
 - **Where it ended.**
   - **Speed:** no `core_bench` row is slower than at the start of M6 (`build/m6/end/final/`). Core alone, by median over four layouts: random bits `short` −16.8%, `.17g` −17.5%, `.25g` −86.8%; financial −9% to −84%; scientific −3% to −80%; integer −4% to −22%. The rows closest to the start are random bits `.4f` (+0.3%) and round 2 (+0.6%). Through `_Py_dg_dtoa` the worst row is random bits round 2, +1.1%.
   - **Size:** `uscale.o` is 12,409 → 10,830 bytes. After PR 3, `dtoa.o` + `uscale.o` is 27,893 bytes, **910 over** today's `dtoa.o`. The goal of "no bigger" is missed: closing it would take `cold` on the whole exact path, which costs long fixed outputs about 70% (D-36).
@@ -260,8 +260,7 @@ The one remaining warning is Lake's advice to add `module` to files that import 
 1. **Claude.**
    - The stretch items in ROADMAP.md (CBMC, parsing).
 2. **The owner, whenever there is time.** None of this blocks Claude.
-   - Review the branch `autonomous`, then merge it into `main`. Start with the statements in `Spec.lean`, then the departures from Cox in PROOF.md and D-18's finding.
-   - Decide about M6's branch `efficiency`, which is not pushed: push it and review it as a PR on top of `autonomous`, or leave it. Its new proofs are Digits.lean (D-32) and TrimWord.lean (D-37); Spec.lean is unchanged.
+   - Review `main` before anything goes upstream. Start with the statements in `Spec.lean`, then the departures from Cox in PROOF.md and D-18's finding. M6's new proofs are Digits.lean (D-32) and TrimWord.lean (D-37); Spec.lean is unchanged by M6.
    - Two of M6's calls are yours to revisit: `cold` on the whole exact path would meet the size goal for about 70% on long fixed outputs (D-36), and a fixed clock for benchmarks would remove D-35's cause.
    - Choose a licence for the repository (DECISIONS, Open).
    - Edit and make the discussion post (`docs/DISCUSSION_DRAFT.md`). Its figures need a rerun at the commit being posted.
@@ -294,3 +293,4 @@ Nothing. Under rule 5, when a proof stalls for about an hour, write the obstacle
 - 2026-11-28: `pow10_entry` and `trim_zeros` variants tried, none kept (D-34).
 - 2026-11-28: `core_ab.py`'s order bias found and fixed (D-35); `big_divmod` cold, 557 bytes (D-36); `trim_zeros` by an inverse, with TrimWord.lean (D-37).
 - 2026-11-28: M6 done. No row slower than at its start; `repr` 2.0 to 7.0 times dtoa.c's speed; PR 3 910 bytes over today's `dtoa.o`; `diff_big` at 10^9 on the final code.
+- 2026-11-28: at the owner's request, `efficiency` merged into `autonomous` and pushed; PR #1 merges it into `main`.

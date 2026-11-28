@@ -22,7 +22,7 @@ Notes:
 - **M3.** `short_correct` is the novel proof, and it does not hold back PR 1. If it stalls, PR 1 ships with the uscale proof plus the testing, and Short gets finished afterwards.
 - **M4 to M5.** Modes 2 and 3 may be built before the discussion post gets a response (D-15). PR 2 still waits for that response, and the post itself is the owner's to make.
 - **After M5:** PR 3, then the [stretch list](#stretch).
-- **M6** was asked for by the owner after PR #1 was opened on their repository. It runs on the branch `efficiency`, so the reviewed branch stays as it is. Each step is kept only under D-28's rules, and a dropped step is recorded with its numbers.
+- **M6** was asked for by the owner after PR #1 was opened on their repository. It ran on the branch `efficiency`, so the reviewed branch stayed as it was until the owner asked for M6 to be merged and pushed (28 Nov 2026). Each step is kept only under D-28's rules, and a dropped step is recorded with its numbers.
 
 ## Budget
 
