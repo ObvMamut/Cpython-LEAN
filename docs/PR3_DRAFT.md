@@ -95,7 +95,7 @@ All on the pinned baseline, Linux x86-64, in `build/cpython-pr3`.
   - With `dtoa.c` compiled without `NDEBUG`: the program stopped at "dtoa.c:2152: _Py_dg_dtoa: Assertion `0' failed".
 
 **Not checked:**
-- MSVC and the `PCbuild` projects: there is no Windows machine. PR 3 changes no build file.
+- MSVC and the `PCbuild` projects for PR 3 itself: CI builds PRs 1 and 2 with MSVC (x64, x86, ARM64), but not PR 3. PR 3 changes no build file.
 - A free-threaded build of PR 3. Only the compile with `-DPy_GIL_DISABLED` above was done, for the unused-code analysis, not a build and test run.
 - clang, which is not installed here.
 - 32-bit and big-endian platforms. The kept code is unchanged, and the removed code is gone on every platform, but nothing was built there.

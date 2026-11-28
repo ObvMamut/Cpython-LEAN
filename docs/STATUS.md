@@ -34,7 +34,11 @@ size         uscale.o 23,812 -> 12,409 bytes; PR 3's dtoa.o + uscale.o is 2,545 
 
 **Speed against the full table** (8 alternating rounds, one pinned core, medians): everyday values −2% to +2.3% in every mode; random bit patterns `repr` +5.6%, `'g'` +2.3%. `json.dumps` of prices and sensor readings unchanged; of random bit patterns +6%. That misses the owner's 3% bound on random bit patterns only, which D-27 records.
 
-**Windows and macOS in CI.** `.github/workflows/platforms.yml` (written by a subagent, reviewed by Claude): MSVC on Windows x64 (`_umul128`), ARM64 (`__umulh`) and x86 (portable), Apple clang on macOS arm64. Each runs the core against `tests/gen_reference.sha256` and builds the pinned CPython twice, to run the test subset and compare Python-level output with the baseline. Its first run is the first push.
+**Pushed, and CI is green** (28 Nov 2026). The owner asked for the push and a PR: `autonomous` is on GitHub, with [PR #1](https://github.com/ObvMamut/Cpython-LEAN/pull/1) into `main`. Both workflows passed on their first run.
+- `ci.yml` ([run](https://github.com/ObvMamut/Cpython-LEAN/actions/runs/46139336894)): lean, the two multiply jobs, and differential, which ran the M0 check, the hard cases, diffcheck "OK, all 41753762 calls matched" on both multiplies, the test subsets for modes 0 and 023, and PR 1 and 2 as sent.
+- `platforms.yml` ([run](https://github.com/ObvMamut/Cpython-LEAN/actions/runs/46139336901)), new, written by a subagent and reviewed by Claude. It covers MSVC 19.52 on Windows x64 (`_umul128`), x86 (portable) and ARM64 (`__umulh`), and Apple clang 21 on macOS arm64.
+  - *core*: the core reproduced x86_64's `--gen` output on all 24 runs. mul_test found 0 mismatches in 100,001,089 cases on each path.
+  - *cpython*: the pinned CPython was built with and without PR 1 + 2. The PCbuild entries work, the subset passed 15/15, and the uscale files and dtoa.c have 0 warnings. `py_format_diff` (120,074 lines) and `py_strtod_diff` (300,079 strings) were identical to the baseline, with the same SHA-256 on every platform as on Linux.
 
 **A script bug, fixed.** `tools/cpython_uscale.sh` with a relative `USCALE_DST` failed to apply the patches, said nothing, and built the baseline. Every earlier caller passed an absolute path, so no earlier result is affected. It now makes the path absolute and stops if the patch check cannot run.
 
@@ -170,7 +174,7 @@ mul-test     100,001,089 pairs, 0 mismatches, native, portable, and the 16-bit r
 
 **M2 is done**, overnight on 27 Nov 2026, ahead of its January target. The same session also did M0 and Claude's part of M1. Then the owner handed the project to Claude ([D-15](DECISIONS.md#d-15--2026-11-27--the-owner-hands-the-project-to-claude)): Claude now writes `Spec.lean` too, and milestones run back to back.
 
-The work is committed on the branch `autonomous`, not on `main`, and nothing is pushed.
+The work is committed on the branch `autonomous`, pushed, with PR #1 into `main` open for the owner's review.
 
 - **uscale is proven for |p| ≤ 400**, at the widths printing (b ≤ 55, m ≥ 66) and parsing (b ≤ 64, m ≥ 73) use. The theorems are `scale_correct_print` and `scale_correct_parse`, which are Cox's Theorem 1. Lemmas 1 to 10 and `modfirst_correct` sit underneath ([PROOF.md](PROOF.md#theorem-map)).
 - **The large powers run in the kernel**, through `decide +kernel`, in 34 s. `native_decide` is not used ([D-14](DECISIONS.md#d-14--2026-11-27--the-large-powers-run-in-the-kernel-without-native_decide)).
@@ -215,21 +219,19 @@ The one remaining warning is Lake's advice to add `module` to files that import 
 - **The Ruby PR's licence** is Go's BSD 3-clause ([SPEC.md](SPEC.md#m0-to-do)).
 
 **Not covered** (as of 28 Nov 2026):
-- MSVC and macOS until `platforms.yml` first runs green: the `_umul128` and `__umulh` multiply paths and the PCbuild entries. There is no Windows or Mac machine here;
-- dtoa.c itself on other targets. On 32-bit and big endian only the core ran, against x86_64's answers, which dtoa.c and the Lean twins agree with;
-- clang on big endian, and a host clang. Lean's clang covered aarch64 only;
+- dtoa.c itself on 32-bit and big-endian Linux: there only the core ran, against x86_64's answers, which dtoa.c and the Lean twins agree with. On Windows and macOS, CI compares the patched build with dtoa.c's at the Python level;
+- clang on big endian. Clang ran as Lean's (aarch64, under QEMU) and Apple's (macOS arm64, in CI);
 - `_decimal`'s C tests, skipped in every local build, the baseline's included: the host has no libmpdec. `_decimal` does not call dtoa;
-- CI, which has never run: it starts on the first push (D-19). Until then every check is run by hand, as recorded here.
+- in CI: the 10⁹ runs, the QEMU targets, the sanitizers and the full test suite. Those are run by hand, as recorded here;
+- PR 3 with MSVC: CI builds PRs 1 and 2 only.
 
 ## Next
 
 1. **Claude.**
-   - Watch the first CI runs (`ci.yml`, `platforms.yml`) and fix what fails.
    - Nothing in the milestones is left on Claude's side. Optional: word-sized division in the exact path for its remaining slow inputs (D-23); trimming the table to the range each PR uses; the stretch items in ROADMAP.md (CBMC, parsing).
 2. **The owner, whenever there is time.** None of this blocks Claude.
    - Review the branch `autonomous`, then merge it into `main`. Start with the statements in `Spec.lean`, then the departures from Cox in PROOF.md and D-18's finding.
    - Choose a licence for the repository (DECISIONS, Open).
-   - Push, which runs the CI workflow for the first time (D-19).
    - Edit and make the discussion post (`docs/DISCUSSION_DRAFT.md`). Its figures need a rerun at the commit being posted.
 
 ## Stuck

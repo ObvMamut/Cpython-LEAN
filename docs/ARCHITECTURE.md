@@ -89,7 +89,7 @@ So the C arrays equal the Lean ones by construction. A kernel check proves that 
   - otherwise the base below p times 5^r, two 64 × 64 multiplies into 192 bits, shifted right by t, plus the correction minus one.
   - This adds about a dozen cycles before uscale's multiply, off the small-power path. D-27 has the measurements.
 - **pe is a formula, not a table.** The C computes lp = ⌊log₂ 10^p⌋ as `log2_pow10(p)` = (p · 108853) >> 15, and the shift s = −(e + lp + 3). `pe_eq_log2_pow10` covers it.
-- **CI** runs step 3 through `tools/check.sh` once the branch is pushed ([D-19](DECISIONS.md#d-19--2026-11-27--a-ci-workflow-run-only-on-push)). It has not run yet.
+- **CI** runs step 3 through `tools/check.sh` on every push ([D-19](DECISIONS.md#d-19--2026-11-27--a-ci-workflow-run-only-on-push)). Its first run, on 28 Nov 2026, passed.
 
 ## The 64 × 128 multiply
 
