@@ -22,6 +22,7 @@ This is a test, not a proof: it checks the translation on the cases given, nothi
 -/
 import Uscale.Twins
 import Uscale.Digits
+import Uscale.TrimWord
 
 namespace Uscale.TwinDump
 
@@ -74,7 +75,7 @@ def answer (input : String) : Option String := do
   | ["T", x, p] =>
     let x ← x.toNat?
     let p ← p.toInt?
-    pure (showPair (trim_zeros x p))
+    pure (showPair (trim_zeros_word x p))
   | ["S", b] =>
     let b ← parseHex b
     pure (showPair (short_digits b))
@@ -90,6 +91,10 @@ def answer (input : String) : Option String := do
     let q ← q.toInt?
     let k ← k.toInt?
     pure s!"{exact_round m q k}"
+  | ["Z", n, d] =>
+    let n ← n.toNat?
+    let d ← d.toNat?
+    pure (showPair (trim_step_word n (d, 0)))
   | ["G", d] =>
     let d ← d.toNat?
     let r := digit_string d

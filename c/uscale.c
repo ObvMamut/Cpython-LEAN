@@ -114,7 +114,7 @@ bit_length64(uint64_t m)
     return n + (int)m;
 }
 
-/* Lean twin: 10 ^ n on N, as trim_step and fixed_width write it
+/* Lean twin: 10 ^ n on N, as fixed_width writes it
  * Covered by: none needed, the power itself. 0 <= n <= 19, so that 10^n
  * < 2^64. */
 static uint64_t
@@ -423,36 +423,67 @@ struct uscale_dk {
     int k;
 };
 
-/* Lean twin: Uscale.trim_step (lean/Uscale/UnroundedOps.lean)
- * Covered by: Uscale.trim_step_spec (value kept, d stays positive).
- * n is 1, 2, 4 or 8. */
+/* Lean twin: Uscale.trimInv5 and Uscale.trimDiv10
+ *   (lean/Uscale/TrimWord.lean): 5^-n mod 2^64, which exists since 5^n is
+ *   odd, and (2^64 - 1) / 10^n, for the n that trim_step and trim_zeros
+ *   use, 1, 2, 4 and 8. The other entries are not used.
+ * Covered by: Uscale.trim_test, which checks the four pairs. */
+static const uint64_t uscale_inv5[9] = {
+    0, 0xcccccccccccccccdu, 0x8f5c28f5c28f5c29u, 0, 0xd288ce703afb7e91u,
+    0, 0, 0, 0xc767074b22e90e21u,
+};
+static const uint64_t uscale_div10[9] = {
+    0, 0x1999999999999999u, 0x28f5c28f5c28f5cu, 0, 0x68db8bac710cbu,
+    0, 0, 0, 0x2af31dc461u,
+};
+
+/* Lean twin: Uscale.trim_step_word (lean/Uscale/TrimWord.lean)
+ * Covered by: Uscale.trim_step_word_eq: it is Uscale.trim_step
+ *   (lean/Uscale/UnroundedOps.lean) for d < 2^64, so
+ *   Uscale.trim_step_spec holds (value kept, d stays positive).
+ * n is 1, 2, 4 or 8.
+ *
+ * q is d * 5^-n mod 2^64 rotated right by n. Uscale.trim_test: 10^n
+ * divides d exactly when q <= (2^64 - 1) / 10^n, and q is then d / 10^n.
+ * For d = 10^n y the product is 2^n y, which the rotation brings down to
+ * y. Otherwise either the product's low n bits are not all zero, and the
+ * rotation puts them at the top of q, above the bound, or they are, and
+ * q <= the bound would give d = q * 10^n. GCC
+ * compiles d % 10^n == 0 to this same test; writing it out lets the
+ * quotient be q, with no second multiply. */
 static struct uscale_dk
 trim_step(int n, struct uscale_dk xp)
 {
-    uint64_t p = pow10_u64(n);
+    uint64_t m = xp.d * uscale_inv5[n];
+    uint64_t q = m >> n | m << (64 - n);
 
-    if (xp.d % p == 0) {
-        xp.d /= p;
+    if (q <= uscale_div10[n]) {
+        xp.d = q;
         xp.k += n;
     }
     return xp;
 }
 
-/* Lean twin: Uscale.trim_zeros (lean/Uscale/UnroundedOps.lean), Cox's
+/* Lean twin: Uscale.trim_zeros_word (lean/Uscale/TrimWord.lean), Cox's
  *   unoptimized trimZeros: cut one zero or return, then cut 8, 4, 2 and 1
- * Covered by: Uscale.trim_zeros_spec, for 0 < x with fewer than 17
- *   trailing zeros; Uscale.trim_zeros_twice for fixed_path. */
+ * Covered by: Uscale.trim_zeros_word_eq: it is Uscale.trim_zeros
+ *   (lean/Uscale/UnroundedOps.lean) for x < 2^64, so
+ *   Uscale.trim_zeros_spec holds, for 0 < x with fewer than 17 trailing
+ *   zeros, and Uscale.trim_zeros_twice for fixed_path. The first cut is
+ *   trim_step's test for n = 1. */
 static struct uscale_dk
 trim_zeros(uint64_t x, int p)
 {
     struct uscale_dk r;
+    uint64_t m = x * uscale_inv5[1];
+    uint64_t q = m >> 1 | m << 63;
 
-    if (x % 10 != 0) {
-        r.d = x;
-        r.k = p;
+    r.d = x;
+    r.k = p;
+    if (q > uscale_div10[1]) {
         return r;
     }
-    r.d = x / 10;
+    r.d = q;
     r.k = p + 1;
     return trim_step(1, trim_step(2, trim_step(4, trim_step(8, r))));
 }

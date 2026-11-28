@@ -25,7 +25,7 @@
  *   U x hi lo s  uscale x <hi, lo, s>, any words, 1 <= s <= 63
  *   N u d        u_floor u, u_round u, u_ceil u, u_nudge u 1, u_nudge u -1,
  *                u_nudge u 0, u_div u 10, u_div u d
- *   T x p        trim_zeros x p                    -> d k
+ *   T x p        trim_zeros x p (the word twin)    -> d k
  *   S b          short_digits b                    -> d k
  *   F b n        fixed_width b n                   -> d k
  *   J b          decimal_exponent b                -> j
@@ -35,6 +35,7 @@
  *                (a second D set puts mode 3 at the edges of the four
  *                cases of Uscale.dtoa_mode3_fast)
  *   G d          digit_string d                    -> "digits" n
+ *   Z n d        trim_step n (d, 0), the word twin  -> d k
  * Bit patterns are 0x followed by 16 hex digits; every other number is
  * decimal. For D the C side is the router as tools/dtoa_router.patch and
  * tools/dtoa_router_modes23.patch make it, on finite nonzero b of either
@@ -198,6 +199,15 @@ put_digit_string(uint64_t d)
     printf("G %" PRIu64 " | ", d);
     put_digits(buf, (int)strlen(buf));
     printf(" %d\n", n);
+}
+
+static void
+put_trim_step(int n, uint64_t d)
+{
+    struct uscale_dk xp = {d, 0};
+
+    xp = trim_step(n, xp);
+    printf("Z %d %" PRIu64 " | %" PRIu64 " %d\n", n, d, xp.d, xp.k);
 }
 
 static void
@@ -430,13 +440,63 @@ gen(unsigned long long count, uint64_t seed)
 
         put_digit_string(x >> sh);
     }
+
+    /* Z: trim_step's test (D-37) at its edges, for n = 1, 2, 4 and 8: the
+       largest multiple of 10^n below 2^64, whose quotient is the bound, and
+       its neighbours; multiples of 5^n that 2^n does not divide, and the
+       reverse; powers near the top; then random values, and random
+       multiples of 10^n, 5^n and 2^n. Appended after every other kind, so
+       their lines stay the same. */
+    for (int j = 0; j < 4; j++) {
+        static const int ns[4] = {1, 2, 4, 8};
+        int n = ns[j];
+        uint64_t p10 = pow10_u64(n), p5 = 1, p2 = (uint64_t)1 << n;
+        uint64_t top = UINT64_MAX / p10 * p10;
+        static const uint64_t fixed[] = {
+            0, 1, 2, 5, 9, 10, 11, 99, 100, 101, 9999, 10000, 10001,
+            99999999, 100000000, 100000001, 10000000000000000000u,
+            9223372036854775808u, 7450580596923828125u, /* 2^63, 5^27 */
+            UINT64_MAX - 1, UINT64_MAX,
+        };
+
+        for (int i = 0; i < n; i++) {
+            p5 *= 5;
+        }
+        for (size_t i = 0; i < sizeof fixed / sizeof fixed[0]; i++) {
+            put_trim_step(n, fixed[i]);
+        }
+        put_trim_step(n, top);
+        put_trim_step(n, top - 1);
+        put_trim_step(n, top + 1);
+        put_trim_step(n, top - p10);
+        put_trim_step(n, p5);
+        put_trim_step(n, p2);
+        put_trim_step(n, p10);
+        put_trim_step(n, p10 - 1);
+        put_trim_step(n, p10 + 1);
+        put_trim_step(n, UINT64_MAX / p5 * p5);         /* 5^n | d, 2 does not */
+        put_trim_step(n, UINT64_MAX / p2 * p2);         /* 2^n | d */
+        put_trim_step(n, 3 * p5);
+        put_trim_step(n, 3 * p2);
+        for (unsigned long long i = 0; i < count / 200; i++) {
+            uint64_t a = rnd(&r);
+            uint64_t b = rnd(&r);
+            uint64_t c = rnd(&r);
+            uint64_t e = rnd(&r);
+
+            put_trim_step(n, a);
+            put_trim_step(n, b % (UINT64_MAX / p10 + 1) * p10);
+            put_trim_step(n, c % (UINT64_MAX / p5 + 1) * p5);
+            put_trim_step(n, e % (UINT64_MAX / p2 + 1) * p2);
+        }
+    }
     free(xs);
 }
 
 /* ---- Comparing ---- */
 
 #define LINE_MAX_LEN 4096
-#define KINDS "KLPUNTSFJREDG"
+#define KINDS "KLPUNTSFJREDGZ"
 
 static int
 compare(const char *cpath, const char *lpath)

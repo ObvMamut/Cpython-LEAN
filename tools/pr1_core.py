@@ -5,7 +5,7 @@
 writes OUTDIR/uscale.c, uscale.h, uscale_mul.h and uscale_pow10.h, the files
 PR 1 adds to CPython's Python/. PR 1 routes mode 0 only, so it carries only
 the code mode 0 runs:
-- uscale.c is sections 1 to 8 of c/uscale.c, less section 2 and the two
+- uscale.c is sections 1 to 8 of c/uscale.c, less section 2 and the three
   other helpers that only modes 2 and 3 call, renumbered, with the comments
   that mention those modes reworded;
 - uscale.h is c/uscale.h less uscale_dtoa_fixed and its buffer size;
@@ -37,7 +37,7 @@ DROP_SECTION = ("/* ---- 2. The fields of a binary64 pattern", "/* ---- 3. ")
 
 # The other static functions in sections 1 to 8 that only modes 2 and 3
 # call. Each is removed with the comment block just above it.
-UNUSED = ["to_nat", "u_div"]
+UNUSED = ["to_nat", "u_div", "pow10_u64"]
 
 C_EDITS = [
     (
@@ -90,10 +90,6 @@ C_EDITS = [
    CPython without /std:c11, and _Static_assert needs it. */""",
     ),
     (
-        "/* Lean twin: 10 ^ n on N, as trim_step and fixed_width write it\n",
-        "/* Lean twin: 10 ^ n on N, as trim_step writes it\n",
-    ),
-    (
         """ * -308 <= p <= 341, the table's range, for every p that Short and
  * FixedWidth make (Uscale.short_shiftOk_normal, _skewed, _subnormal,
  * Uscale.fixed_shiftOk), and mode 3 calls it only for -309 <= p <= 341 with
@@ -110,8 +106,9 @@ C_EDITS = [
  *   e and p that Short uses.""",
     ),
     (
-        """ *   trailing zeros; Uscale.trim_zeros_twice for fixed_path. */""",
-        """ *   trailing zeros. */""",
+        """ *   zeros, and Uscale.trim_zeros_twice for fixed_path. The first cut is
+ *   trim_step's test for n = 1. */""",
+        """ *   zeros. The first cut is trim_step's test for n = 1. */""",
     ),
 ]
 
