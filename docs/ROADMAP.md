@@ -17,6 +17,7 @@ The dates are targets, mapped from the plan. Correct them freely.
 | M4 | Benchmarks, then the discussion post | The post is up. PR 1 opens once a core developer responds without objecting to the approach | early Mar |
 | M5 | `fixed_correct`, `exact_path_correct`, the router theorem; C FixedWidth and Exact | Modes 2 and 3 match dtoa.c on every suite, including `round(x, n)` for n from −308 to 323, and PR 2 is opened | mid Mar–mid Apr |
 | M6 | Smaller and faster, in proven steps ([D-28](DECISIONS.md#d-28--2026-11-28--m6-smaller-and-faster-in-proven-steps)): the exact path cold (dropped, D-29); the exact path's division a limb at a time (D-30); the table trimmed to the range the C reads (D-31); digit strings two digits per step (D-32); mode 0 without the copy (D-33); `pow10_entry` and `trim_zeros` tried (D-34); the A/B's order bias found and fixed (D-35); `big_divmod` cold (D-36); `trim_zeros` by an inverse (D-37) | After PR 3, `dtoa.o` + `uscale.o` no bigger than today's `dtoa.o`, and no `core_bench` row more than 3% slower than at the start of M6 | done 28 Nov 2026: no row slower than at the start; the size goal missed by 910 bytes in `-O3` objects (D-36), while a PGO+LTO PR 3 interpreter is 2,936 bytes smaller than the baseline's |
+| M7 | Parsing, for 16 to 19 digits ([D-39](DECISIONS.md#d-39--2026-11-28--m7-parsing-for-16-to-19-digits-only)): `uscale_correct_parse`, the twin `parse_digits` and its theorem, a `Spec.lean` statement; `uscale_strtod` and a router after Gay's fast path; a differential against `_Py_dg_strtod`; PR 4 | `float(repr(x))` faster, bit-identical to `_Py_dg_strtod` on every test, proven for the inputs it takes | from 28 Nov 2026 |
 
 Notes:
 - **M3.** `short_correct` is the novel proof, and it does not hold back PR 1. If it stalls, PR 1 ships with the uscale proof plus the testing, and Short gets finished afterwards.
@@ -94,7 +95,7 @@ The biggest risk is not technical. It is that this ends like the GNSS project, w
 ## Stretch
 
 Only if time remains:
-- Parsing, `float(str)` (SPEC_06).
+- Parsing, `float(str)` (SPEC_06). Taken up as M7 (D-39), for 16 to 19 digits only.
 - ~~Prove that rnd₆₄ agrees with Lean core's `Float.Model`.~~ Done 27 Nov 2026 (D-22).
 - ~~A CBMC check of the multiply and the field extraction ([ARCHITECTURE.md](ARCHITECTURE.md#the-link-between-lean-and-c)).~~ Done 28 Nov 2026 (D-38), with `unpack64`, `bit_length64`, `floor_div_pow2` and `digit_string`'s memory safety.
 - PR 3.

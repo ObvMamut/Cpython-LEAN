@@ -262,7 +262,7 @@ The one remaining warning is Lake's advice to add `module` to files that import 
 ## Next
 
 1. **Claude.**
-   - The last stretch item in ROADMAP.md, parsing (`float(str)`): first, whether it is worth starting.
+   - M7, parsing for 16 to 19 digits (D-39): first `uscale_correct_parse`, then the twin and its theorem, then the C and its differential.
 2. **The owner, whenever there is time.** None of this blocks Claude.
    - Review `main` before anything goes upstream. Start with the statements in `Spec.lean`, then the departures from Cox in PROOF.md and D-18's finding. M6's new proofs are Digits.lean (D-32) and TrimWord.lean (D-37); Spec.lean is unchanged by M6.
    - Two of M6's calls are yours to revisit: `cold` on the whole exact path would meet the size goal for about 70% on long fixed outputs (D-36), and a fixed clock for benchmarks would remove D-35's cause.

@@ -12,6 +12,8 @@ Each entry has a heading, `D-NN · YYYY-MM-DD · title`, followed by the decisio
 
 `_Py_dg_strtod` stays Gay's code. Gains on short inputs are about 1×, and the contract surface is larger. Parsing is a stretch goal.
 
+- **Measured later** (D-39): about 1× holds for short inputs only. For `repr`'s 17 digits Gay's strtod is 83% of `float(s)`, and uscale parses them 5.3 times faster. M7 replaces Gay's big-integer correction for 16 to 19 digits.
+
 ### D-02 · 2026-11-26 · Own binary64 model, not FloatSpec
 
 The model is self-contained, with its own rnd₆₄, because FloatSpec still has open `sorry`s. Agreement with Lean core's `Float.Model` is a stretch goal.
@@ -652,6 +654,42 @@ The stretch list's CBMC item (ROADMAP). Taken up after the owner had M6 merged i
   - `lean_twin_check`: OK on 140,048 cases; `mul_test`: 0 mismatches in 100,001,089 cases on each path; strict warnings: clean at `-O2`, with the portable multiply, and at `-O3 -DNDEBUG`;
   - CPython, modes 0, 2 and 3, and PR 3: "463 tests OK ... Result: SUCCESS" each, 52,811 tests; `uscale.o` and `dtoa.o` in PR 3 unchanged at 10,830 and 17,063 bytes;
   - `pr1.sh test`: SUCCESS, 480,074 lines identical; the patch is 877 added lines, from 874; `pr2.sh test`: equals the tested tree.
+
+### D-39 · 2026-11-28 · M7: parsing, for 16 to 19 digits only
+
+The last stretch item. D-01 left parsing out because "gains on short inputs are about 1×", which was never measured. Measured now, on the baseline:
+- **Where `float(s)` spends its time.** Under callgrind, 20,000 strings per class, instructions per call:
+
+  | Strings | `float(s)` | in `_Py_dg_strtod` |
+  |---|---|---|
+  | `repr` of random bit patterns (17 digits) | 4,457 | 3,707 (83%) |
+  | `repr` of integers below 2^53 | 1,867 | 1,248 (67%) |
+  | scientific, 1 to 6 digits × 10^(−30..30) | 781 | 434 (56%) |
+  | financial, 2 decimals | 631 | 284 (45%) |
+
+  Wall time, best of 15: 535, 154, 125 and 76 ns per `float(s)`.
+- **A spike** (scratchpad, thrown away) parsed each string with Cox's `Parse` over `c/uscale.c`'s `uscale`, for up to 19 significant digits and p in the table's [−308, 341], and fell back to Gay otherwise. It agreed with `_Py_dg_strtod` bit for bit, and on the end pointer, on all 39,754 strings it handled. Against Gay, per call:
+
+  | Strings | Gay | spike | |
+  |---|---|---|---|
+  | random bits | 465 ns | 87 ns | 5.3× |
+  | integers | 104 ns | 53 ns | 2.0× |
+  | scientific | 70 ns | 55 ns | 1.3× |
+  | financial | 27 ns | 42 ns | 0.64× |
+
+- **So D-01 was right about short inputs, and only about them.** Gay's fast path, used when there are at most 15 digits and the power of ten is small, multiplies or divides two exact doubles once. The integer uscale path cannot beat that, and it is slower on financial values. Past 15 digits, Gay corrects a first guess with big integers, and that is where `repr`'s 17 digits land. `float(repr(x))` and `json.loads` of floats written by Python spend most of their time there.
+- **The design.** Keep Gay's code for the syntax, the fast path, and inputs of more than 19 digits. Replace only the big-integer correction, for 16 to 19 digits:
+  - **The C.**
+    - `_Py_dg_strtod` gets a router after Gay's fast path. When nd ≤ 19, the digits form d < 10^19, and `uscale_strtod(d, e, &bits)` returns the correctly rounded double.
+    - It declines, and Gay's correction runs as now, when p is outside [−308, 341], when s would leave [1, 63], or when the result would be 0 or infinity. Gay's code keeps `errno`, ERANGE on overflow, and the signs of zero.
+    - Tiny values written with 17 digits (p < −308) stay with Gay: 2.5% of random bit patterns, few in real data. That keeps D-31's table.
+  - **The Lean.**
+    - `uscale_correct_parse`: the fast `uscale` is exact for a 64-bit x and 8 ≤ s ≤ 63. It uses Cox's Theorem 1 for parsing, `scale_correct_parse`, proven in M2 with its kernel check, in place of the printing version, so the `2^9 ∣ x` hypothesis goes.
+    - A word-level twin `parse_digits` of Cox's optimized `Parse`, and `parse_digits_correct`: its bits are `rnd64 (d · 10^p)` whenever it does not decline.
+    - A statement in `Spec.lean`, checked first on about 20 strings against Python's `float` (rule 1).
+  - **The tests.** A twin kind for `parse_digits`, and a C differential against `_Py_dg_strtod`. Its inputs: `repr` strings, 16 to 19 random digits, decimal midpoints between adjacent doubles cut to 19 digits and nudged by one, subnormals, and the ends of the range. Then CPython's suite and `py_strtod_diff`.
+  - **PR 4**, after PR 3.
+- **The budget.** If `uscale_correct_parse` resists about a day, M7 stops and is recorded under Stuck. Rule 5 asks for a write-up after an hour on any single proof.
 
 ## Open
 
