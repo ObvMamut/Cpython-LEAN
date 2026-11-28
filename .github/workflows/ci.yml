@@ -1,5 +1,5 @@
 # The checks of docs/TESTING.md and docs/PROOF.md#trust-base, on every push and pull request.
-# No scheduled runs: the nightly 10^9 differential runs on the owner's NAS (TESTING.md).
+# No scheduled runs: the long 10^9 differential is tools/diff_big.sh, run by hand (TESTING.md).
 name: ci
 
 on:
@@ -33,6 +33,8 @@ jobs:
         run: lake exe cache get
       - name: tools/check.sh
         run: tools/check.sh
+      - name: The C against the Lean twins
+        run: make -C harness twins
 
   multiply:
     # c/uscale_mul.h against a reference: the native path, the forced portable path, and -m32.
@@ -62,7 +64,13 @@ jobs:
         run: make -C harness cpython
       - name: M0 check (the oracle reproduces Python)
         run: make -C harness check
+      - name: Hard cases
+        run: python3 -I tools/hard_cases.py > build/hard_cases.txt
       - name: diffcheck (the new C against dtoa.c)
-        run: make -C harness diff
-      - name: Patched CPython, test subset
-        run: tools/cpython_uscale.sh build && tools/cpython_uscale.sh test
+        run: make -C harness diff DIFF_ARGS="--cases $PWD/build/hard_cases.txt"
+      - name: Patched CPython, mode 0, test subset
+        run: tools/cpython_uscale.sh test
+      - name: Patched CPython, modes 0, 2 and 3, test subset
+        run: USCALE_MODES=023 tools/cpython_uscale.sh test
+      - name: PR 1 as sent (its own build), and PR 2 on top of it
+        run: tools/pr1.sh test 50000 && tools/pr2.sh test
