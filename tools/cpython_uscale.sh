@@ -21,8 +21,8 @@
 #        tools/dtoa_router_modes23.patch, PR 2
 #   pr3  as 023, then tools/dtoa_pr3.patch, which removes Gay's digit
 #        generation from dtoa.c: PR 3
-#   pr4  as pr3, then tools/dtoa_strtod.patch, which parses up to 19 digits
-#        with uscale in _Py_dg_strtod: PR 4's draft (D-39)
+#   pr4  as pr3, then tools/dtoa_strtod.patch, which parses with uscale in
+#        _Py_dg_strtod: PR 4's draft (D-39, D-43)
 # Switching re-applies the patches; make then rebuilds dtoa.o and relinks.
 #
 # USCALE_SRC=DIR takes the four files from DIR instead of c/, to try a

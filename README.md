@@ -100,6 +100,7 @@ tools/cpython_uscale.sh test        # CPython with the router; USCALE_MODES=0, 0
 tools/cross_check.sh                # 32-bit, big-endian and ARM targets, mostly under QEMU
 tools/sanitize_check.sh             # ASan and UBSan
 tools/cbmc_check.sh                 # the CBMC proofs
+tools/main_check.sh                 # PRs 1 to 4 on CPython's main: dtoa.c unchanged? builds, full test suite
 ```
 
 ## Trust base
