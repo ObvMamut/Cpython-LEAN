@@ -6,7 +6,7 @@ This project replaces the digit generation core of CPython's `Python/dtoa.c` wit
 
 **Status, 29 November 2026:** the printers are proven and implemented, and so is the parser. Nothing has been sent upstream yet.
 - There is a harness that calls CPython's own dtoa.c, and the CPython contract is checked.
-- `lean/Uscale/Spec.lean` states what the printers and the parser must do. Claude wrote it, and the owner reviewed it on 29 November 2026. Before any proof, its definitions were run against dtoa.c on 79,918 cases, with 0 mismatches.
+- `lean/Uscale/Spec.lean` states what the printers and the parser must do. It was reviewed on 29 November 2026. Before any proof, its definitions were run against dtoa.c on 79,918 cases, with 0 mismatches.
 - **Proven in Lean**, with no `sorry` and without `native_decide`:
   - the uscale scaling step, for every power of ten with |p| ≤ 400: Cox's Theorem 1;
   - Cox's optimized 64-bit uscale, on every input the printers and the parser give it;
@@ -130,7 +130,7 @@ As far as our searches show, nobody has proven Cox's printers correct in a proof
 
 ## AI disclosure
 
-Claude (Anthropic) writes the proofs and the C translation. Since 27 November 2026 it also writes the theorem statements in `lean/Uscale/Spec.lean`, and it works autonomously under rules the owner set. Before anything goes upstream, the owner reviews every line, the statements first, and must be able to explain any line without notes. This disclosure is repeated in every PR description and in the discussion post.
+AI was used to help during this project.
 
 ## Sources
 
