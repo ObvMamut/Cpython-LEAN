@@ -6,7 +6,7 @@ This project replaces the digit generation core of CPython's `Python/dtoa.c` wit
 
 **Status, 29 November 2026:** the printers are proven and implemented, and so is the parser. Nothing has been sent upstream yet.
 - There is a harness that calls CPython's own dtoa.c, and the CPython contract is checked.
-- `lean/Uscale/Spec.lean` states what the printers and the parser must do. Claude wrote it, and the owner has not reviewed it yet. Before any proof, its definitions were run against dtoa.c on 79,918 cases, with 0 mismatches.
+- `lean/Uscale/Spec.lean` states what the printers and the parser must do. Claude wrote it, and the owner reviewed it on 29 November 2026. Before any proof, its definitions were run against dtoa.c on 79,918 cases, with 0 mismatches.
 - **Proven in Lean**, with no `sorry` and without `native_decide`:
   - the uscale scaling step, for every power of ten with |p| ≤ 400: Cox's Theorem 1;
   - Cox's optimized 64-bit uscale, on every input the printers and the parser give it;
@@ -123,7 +123,7 @@ As far as our searches show, nobody has proven Cox's printers correct in a proof
 
 ## Licence and attribution
 
-- **This repository:** no licence chosen yet.
+- **This repository:** the Apache License 2.0, in [LICENSE](LICENSE). The patches in `tools/` change CPython's own files, which stay under CPython's licence.
 - **Upstream:** code that goes to CPython is contributed under the PSF contributor agreement.
 - **Our own C:** written from our Lean definitions.
 - **Borrowed code:** anything taken from Go (BSD licence), Cox's reference code or the Ruby PR keeps its licence and attribution.

@@ -1,8 +1,5 @@
 /-
-The main statements (CLAUDE.md rule 1, docs/PROOF.md#main-statements).
-
-  CLAUDE'S DRAFT. The owner has not reviewed this file yet (D-15). Until then, treat every
-  statement below as unreviewed. A change to a statement is recorded in docs/DECISIONS.md.
+The main statements: what the Lean twins of the C are proven to satisfy.
 
 What the file defines, in order:
 1. binary64, read from its 64-bit pattern.
@@ -11,16 +8,16 @@ What the file defines, in order:
    of those, ties to the even last digit.
 4. Correct rounding at a decimal place, ties to even, which modes 2 and 3 need.
 5. `_Py_dg_dtoa`'s output encoding and its contract in modes 0, 2 and 3, for every 64-bit
-   pattern (docs/SPEC.md, SPEC_01 to SPEC_04).
+   pattern.
 6. The statements to prove, as predicates on a Lean implementation:
    - `ShortCorrect`, proven as `short_correct` (Cox's Short);
    - `FixedCorrect`, proven as `fixed_correct` (Cox's FixedWidth);
    - `DtoaMode0Correct`, `DtoaMode2Correct` and `DtoaMode3Correct`, proven as
      `dtoa_mode0_correct` and so on (the router);
    - `ParseCorrect`, proven as `parse_digits_correct` (Cox's Parse, for `_Py_dg_strtod`'s
-     inputs of at most 19 significant digits, D-39);
+     inputs of at most 19 significant digits);
    - `ParseTruncCorrect`, proven as `parse_trunc_correct` (inputs of more than 19 significant
-     digits, cut to their first 19, D-43).
+     digits, cut to their first 19).
 
 The definitions of sections 1, 2, 4 and the encoding are computable. `IsShortest` and
 `Encodes` quantify over all decimals, so they cannot be evaluated directly. SpecRef.lean
@@ -29,12 +26,12 @@ allows (`mode0Spec_iff`, `mode2Spec_iff`, `mode3Spec_iff`). tools/SpecCheck.lean
 that reference with CPython's own `_Py_dg_dtoa`.
 
 What this does not say. These are covered by testing only, not by any statement here:
-- anything about the C, which is tied to the Lean twins by structure and testing (README.md);
+- anything about the C, which is tied to the Lean twins by structure and testing;
 - the C interface: the NUL terminator, `*rve` (set to the end of the digits), allocation
-  through `rv_alloc` and freeing with `_Py_dg_freedtoa` (SPEC_05), and the NULL return when
+  through `rv_alloc` and freeing with `_Py_dg_freedtoa`, and the NULL return when
   memory runs out. Gay's code can need about 2 GiB in modes 2 and 3 when ndigits is near
   INT_MAX, so it can return NULL there; the statements say digits come back;
-- modes other than 0, 2 and 3, which CPython does not use (docs/SPEC.md);
+- modes other than 0, 2 and 3, which CPython does not use;
 - for parsing, everything but the digits' value: the syntax `_Py_dg_strtod` accepts, the
   sign, errno, and the results that round to 0 or to infinity, all of which stay with Gay's
   code. Nor that the input's value lies between d · 10^p and (d + 1) · 10^p when the router
@@ -105,7 +102,7 @@ def rnd64 (y : ℚ) : Option ℚ :=
 /-- The number of decimal digits of d. 0 has none. -/
 def ndigits (d : ℕ) : ℕ := (Nat.digits 10 d).length
 
-/-- `d * 10 ^ k` is what mode 0 must return for the positive double v (SPEC_01):
+/-- `d * 10 ^ k` is what mode 0 must return for the positive double v:
 - it reads back as v;
 - no decimal with fewer digits reads back as v;
 - no decimal with as many digits that reads back as v is closer to v;
@@ -133,7 +130,7 @@ def sigPlace (v : ℚ) (n : ℤ) : ℤ := Int.log 10 v + 1 - n
 /-! ## 5. `_Py_dg_dtoa`'s output, and its contract in modes 0, 2 and 3 -/
 
 /-- What `_Py_dg_dtoa(x, mode, ndigits, &decpt, &sign, &rve)` returns: the digit string,
-`decpt` and `sign` (docs/SPEC.md#contract). For a finite nonzero result, the value is
+`decpt` and `sign`. For a finite nonzero result, the value is
 0.d₁d₂…dₙ × 10^decpt. The C also sets `*rve` to the end of the string, so the callers read
 the length from it; that is not modelled here (see the header). -/
 structure DtoaOut where
@@ -159,15 +156,15 @@ def specialOut (b : ℕ) : Option DtoaOut :=
   else if mant b = 0 then some ⟨"0", 1, signBit b⟩
   else none
 
-/-- SPEC_01, mode 0. ndigits is ignored. -/
+/-- Mode 0: the shortest decimal that reads back as the double. ndigits is ignored. -/
 def Mode0Spec (b : ℕ) (out : DtoaOut) : Prop :=
   match specialOut b with
   | some o => out = o
   | none => ∃ (d : ℕ) (k : ℤ), IsShortest (magnitude b) d k ∧
       out = ⟨digitString d, k + ndigits d, signBit b⟩
 
-/-- SPEC_02, mode 2, with nd the ndigits argument: max(1, nd) significant digits, correctly rounded, ties to even,
-trailing zeros removed. A carry to the next power of ten is one digit, "1". -/
+/-- Mode 2, with nd the ndigits argument: max(1, nd) significant digits, correctly rounded,
+ties to even, trailing zeros removed. A carry to the next power of ten is one digit, "1". -/
 def Mode2Spec (b : ℕ) (nd : ℤ) (out : DtoaOut) : Prop :=
   match specialOut b with
   | some o => out = o
@@ -180,7 +177,7 @@ This assumes a 32-bit C `int`, INT_MAX = 2^31 − 1, as in every data model CPyt
 for (ILP32, LP64, LLP64). The router statements below assume the same. -/
 def clampNdigits (nd : ℤ) : ℤ := max (-(2 ^ 31 - 1 - 1024)) (min (2 ^ 31 - 1 - 1024) nd)
 
-/-- SPEC_03 and SPEC_04, mode 3, with nd the ndigits argument: rounded to nd places after
+/-- Mode 3, with nd the ndigits argument: rounded to nd places after
 the point (before it, if nd < 0), ties to even, trailing zeros removed. If that rounds to 0,
 the digits are empty and decpt = −clampNdigits nd, which is −nd unless
 |nd| > INT_MAX − 1024. -/
@@ -195,8 +192,9 @@ def Mode3Spec (b : ℕ) (nd : ℤ) (out : DtoaOut) : Prop :=
 /-! ## 6. The statements to prove
 
 Each takes the Lean implementation as an argument, so the statement is fixed before the
-implementation exists. The theorems in the theorem map (docs/PROOF.md#theorem-map) prove
-them for the Lean twins of the C. Patterns b < 2^63 are the nonnegative doubles. -/
+implementation exists. The theorems named in the header prove them for the Lean twins of the
+C; tools/Axioms.lean prints the axioms each one rests on. Patterns b < 2^63 are the
+nonnegative doubles. -/
 
 /-- Cox's Short, on a positive finite double, returns (d, k) with `IsShortest`. -/
 def ShortCorrect (short : ℕ → ℕ × ℤ) : Prop :=
@@ -211,16 +209,16 @@ def FixedCorrect (fixed : ℕ → ℕ → ℕ × ℤ) : Prop :=
     ((fixed b n).1 : ℚ) * 10 ^ (fixed b n).2 =
       roundAt (magnitude b) (sigPlace (magnitude b) n) * 10 ^ sigPlace (magnitude b) n
 
-/-- The router, `dtoa b mode ndigits`, meets SPEC_01 in mode 0, for every 64-bit pattern. -/
+/-- The router, `dtoa b mode ndigits`, meets mode 0's contract for every 64-bit pattern. -/
 def DtoaMode0Correct (dtoa : ℕ → ℕ → ℤ → DtoaOut) : Prop :=
   ∀ b, b < 2 ^ 64 → ∀ nd : ℤ, Mode0Spec b (dtoa b 0 nd)
 
-/-- The router meets SPEC_02 in mode 2, for every pattern and every 32-bit C `int` ndigits. -/
+/-- The router meets mode 2's contract for every pattern and every 32-bit C `int` ndigits. -/
 def DtoaMode2Correct (dtoa : ℕ → ℕ → ℤ → DtoaOut) : Prop :=
   ∀ b, b < 2 ^ 64 → ∀ nd : ℤ, -2 ^ 31 ≤ nd → nd < 2 ^ 31 → Mode2Spec b nd (dtoa b 2 nd)
 
-/-- The router meets SPEC_03 and SPEC_04 in mode 3, for every pattern and every 32-bit C
-`int` ndigits. -/
+/-- The router meets mode 3's contract for every pattern and every 32-bit C `int`
+ndigits. -/
 def DtoaMode3Correct (dtoa : ℕ → ℕ → ℤ → DtoaOut) : Prop :=
   ∀ b, b < 2 ^ 64 → ∀ nd : ℤ, -2 ^ 31 ≤ nd → nd < 2 ^ 31 → Mode3Spec b nd (dtoa b 3 nd)
 
