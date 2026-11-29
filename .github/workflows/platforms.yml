@@ -1,7 +1,6 @@
 # The C core and the patched CPython where no local machine reaches: MSVC on
 # Windows (x64 with _umul128, ARM64 with __umulh, x86 with the portable
-# multiply) and Apple clang on macOS arm64 (docs/TESTING.md, "Other
-# platforms").
+# multiply) and Apple clang on macOS arm64.
 #
 # core     tests/lean_twin_check.c and tests/mul_test.c, built with the
 #          platform's compiler, with the multiply it selects and with
@@ -9,11 +8,13 @@
 #          to its line in tests/gen_reference.sha256, the x86_64 answers, and
 #          mul_test must find no mismatch and name the expected multiply.
 # cpython  the pinned CPython (CPYTHON_COMMIT in harness/Makefile), built
-#          twice: as it is, and with the four files of c/ in Python/ and both
-#          router patches applied (modes 0, 2 and 3 routed). The patched
-#          build runs the float test subset of tools/cpython_uscale.sh, and
-#          tests/py_format_diff.py and tests/py_strtod_diff.py must write the
-#          same bytes on both builds.
+#          twice: as it is, and with the four files of c/ in Python/ and the
+#          patches of tools/cpython_uscale.sh's USCALE_MODES applied. Modes
+#          023 is PRs 1 and 2 (modes 0, 2 and 3 routed); pr4 is PRs 1 to 4
+#          (PR 3 drops Gay's digit generation, PR 4 parses up to 19 digits
+#          with uscale). The patched build runs the float test subset of
+#          tools/cpython_uscale.sh, and tests/py_format_diff.py and
+#          tests/py_strtod_diff.py must write the same bytes on both builds.
 #
 # Every step's logic is bash on environment variables, so the non-Windows
 # paths can be run as they are on Linux.
@@ -191,12 +192,14 @@ jobs:
           retention-days: 7
 
   cpython:
-    name: cpython (${{ matrix.name }})
+    name: cpython (${{ matrix.name }}, ${{ matrix.modes }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
+        name: [windows-x64, windows-x86, windows-arm64, macos-arm64]
+        modes: ['023', pr4]
         include:
           - name: windows-x64
             os: windows-latest
@@ -219,6 +222,7 @@ jobs:
     env:
       PLATFORM: ${{ matrix.platform }}
       PYEXE: ${{ matrix.python }}
+      MODES: ${{ matrix.modes }}
     steps:
       - name: No line ending conversion
         run: git config --global core.autocrlf false
@@ -245,28 +249,40 @@ jobs:
           done
           echo "CPython $commit in build/cpython-base and build/cpython-patched"
 
-      - name: The patched copy, as tools/cpython_uscale.sh makes it (USCALE_MODES=023)
+      - name: The patched copy, as tools/cpython_uscale.sh makes it (USCALE_MODES=${{ matrix.modes }})
         # git apply turns the patches' LF hunks into the CRLF endings that
         # CPython's .gitattributes gives the PCbuild files.
-        # c/ less PR 4's parsing, as for every mode but pr4 (tools/strip_parse.py),
-        # with the runner's own Python: the patched build does not exist yet.
+        # 023: c/ less PR 4's parsing, as for every mode but pr4
+        # (tools/strip_parse.py), with the runner's own Python, since the
+        # patched build does not exist yet. pr4: c/ as it is.
         run: |
-          for p in python3 python; do
-              if "$p" -c 'import sys; assert sys.version_info >= (3, 8)' 2>/dev/null; then
-                  py=$p
-                  break
-              fi
-          done
-          "$py" tools/strip_parse.py build/core-023
+          if [ "$MODES" = pr4 ]; then
+              core=c
+              patches="dtoa_router dtoa_router_modes23 dtoa_pr3 dtoa_strtod"
+          else
+              for p in python3 python; do
+                  if "$p" -c 'import sys; assert sys.version_info >= (3, 8)' 2>/dev/null; then
+                      py=$p
+                      break
+                  fi
+              done
+              "$py" tools/strip_parse.py build/core-023
+              core=build/core-023
+              patches="dtoa_router dtoa_router_modes23"
+          fi
           for f in uscale.c uscale.h uscale_mul.h uscale_pow10.h; do
-              cp "build/core-023/$f" build/cpython-patched/Python/
+              cp "$core/$f" build/cpython-patched/Python/
           done
-          (cd build/cpython-patched &&
-           git apply ../../tools/dtoa_router.patch &&
-           git apply ../../tools/dtoa_router_modes23.patch)
+          for p in $patches; do
+              echo "git apply tools/$p.patch"
+              (cd build/cpython-patched && git apply "../../tools/$p.patch")
+          done
           git -C build/cpython-patched status --short
           git -C build/cpython-patched diff --stat
           grep -q uscale_dtoa_short build/cpython-patched/Python/dtoa.c
+          if [ "$MODES" = pr4 ]; then
+              grep -q uscale_strtod_digits build/cpython-patched/Python/dtoa.c
+          fi
           if grep -q uscale build/cpython-base/Python/dtoa.c; then
               echo "::error::the baseline mentions uscale"
               exit 1
@@ -280,7 +296,8 @@ jobs:
         # OpenSSL or Tcl/Tk, so those are left out. macOS: a plain
         # ./configure, as harness/Makefile builds the Linux baseline.
         # Linking proves uscale.c is in the patched build: its dtoa.c calls
-        # _Py_uscale_dtoa_short and _Py_uscale_dtoa_fixed.
+        # _Py_uscale_dtoa_short and _Py_uscale_dtoa_fixed, and in pr4
+        # _Py_uscale_strtod_digits.
         run: |
           for t in base patched; do
               start=$(date +%s)
@@ -404,7 +421,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: cpython-${{ matrix.name }}
+          name: cpython-${{ matrix.name }}-${{ matrix.modes }}
           path: |
             build/*-build.log
             build/*-dtoa-warnings.txt

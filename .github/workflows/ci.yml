@@ -1,5 +1,5 @@
-# The checks of docs/TESTING.md and docs/PROOF.md#trust-base, on every push and pull request.
-# No scheduled runs: the long 10^9 differential is tools/diff_big.sh, run by hand (TESTING.md).
+# The trust base's checks (README.md) and the differential tests, on every push and pull request.
+# No scheduled runs: the long 10^9 differential is tools/diff_big.sh, run by hand.
 name: ci
 
 on:
@@ -68,9 +68,13 @@ jobs:
         run: python3 -I tools/hard_cases.py > build/hard_cases.txt
       - name: diffcheck (the new C against dtoa.c)
         run: make -C harness diff DIFF_ARGS="--cases $PWD/build/hard_cases.txt"
+      - name: parsecheck (the new C's parsing against _Py_dg_strtod)
+        run: make -C harness parse
       - name: Patched CPython, mode 0, test subset
         run: tools/cpython_uscale.sh test
       - name: Patched CPython, modes 0, 2 and 3, test subset
         run: USCALE_MODES=023 tools/cpython_uscale.sh test
       - name: PR 1 as sent (its own build), and PR 2 on top of it
         run: tools/pr1.sh test 50000 && tools/pr2.sh test
+      - name: Patched CPython, PRs 1 to 4, test subset
+        run: USCALE_MODES=pr4 tools/cpython_uscale.sh test
