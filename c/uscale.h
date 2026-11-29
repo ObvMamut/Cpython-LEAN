@@ -1,9 +1,9 @@
-/* c/uscale.h: the interface _Py_dg_dtoa's router calls (docs/ARCHITECTURE.md).
+/* c/uscale.h: the interface _Py_dg_dtoa's router calls.
  *
  * Plain C11, with no Python headers, so that the harness and the tests can
  * build c/uscale.c on its own. In CPython the files sit in Python/ and only
- * Python/dtoa.c calls them, inside its #if _PY_SHORT_FLOAT_REPR == 1 block
- * (docs/SPEC.md, "The _PY_SHORT_FLOAT_REPR gate"). */
+ * Python/dtoa.c calls them, inside its #if _PY_SHORT_FLOAT_REPR == 1
+ * block. */
 #ifndef USCALE_H
 #define USCALE_H
 
@@ -41,8 +41,8 @@
  * x ~= 0.d1d2...dn * 10^decpt; returns n, from 1 to 17.
  *
  * Of the shortest decimals that round trip, it is the closest to x, and the
- * one with the even last digit if two are equally close (docs/SPEC.md,
- * SPEC_01). It never fails for such an x. */
+ * one with the even last digit if two are equally close. It never fails
+ * for such an x. */
 int uscale_dtoa_short(double x, char *buf, int *decpt);
 
 /* Modes 2 and 3, for the positive, finite, nonzero double x:

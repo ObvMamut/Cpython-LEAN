@@ -1,5 +1,5 @@
 /* c/uscale.c: the digits of _Py_dg_dtoa in modes 0, 2 and 3, from Russ Cox's
- * uscale algorithm (docs/ARCHITECTURE.md, "The three paths").
+ * uscale algorithm.
  *
  *   mode 0      uscale_dtoa_short: Short, the shortest round-trip digits
  *   modes 2, 3  uscale_dtoa_fixed. Mode 2: FixedWidth up to 18 digits, the
@@ -7,8 +7,8 @@
  *               uscale call when its shift is in range, the exact path
  *               otherwise, with no decimal exponent
  *
- * Written from the Lean definitions, not from Go's or the Ruby PR's code
- * (D-04): lean/Uscale/Twins.lean and the files it imports. Each function
+ * Written from the Lean definitions, not from Go's or the Ruby PR's code:
+ * lean/Uscale/Twins.lean and the files it imports. Each function
  * names its Lean twin and the theorem that covers it, and follows the twin
  * step by step. The Lean proves the algorithm; nothing proves that this C
  * implements it (README.md). The ties are a shared generated table
@@ -28,8 +28,8 @@
  *   the stack, with a capacity check that the 2560-bit bound
  *   (Uscale.exact_calls_fit) says never fails.
  *
- * C rules (docs/ARCHITECTURE.md#rules-for-the-c): C11, PEP 7, no heap, no
- * global mutable state, and no floating point after the bits of x are read.
+ * C rules: C11, PEP 7, no heap, no global mutable state, and no floating
+ * point after the bits of x are read.
  */
 #include <assert.h>
 #include <limits.h>
@@ -878,7 +878,7 @@ limbs_shl(uint32_t *dst, const uint32_t *src, int n, unsigned int sh)
  *   a bit-by-bit reference by tests/big_test.c, which includes cases that
  *   take the add-back step D6.
  *
- * Knuth's Algorithm D (TAOCP vol. 2, 4.3.1) on 32-bit limbs (D-30). It
+ * Knuth's Algorithm D (TAOCP vol. 2, 4.3.1) on 32-bit limbs. It
  * finds one quotient limb per step, so the cost is about (m + 1) * n limb
  * products, where the bit-by-bit loop it replaces cost one compare and
  * subtract of n limbs per bit of num. With m = num->n - n:
@@ -899,7 +899,7 @@ limbs_shl(uint32_t *dst, const uint32_t *src, int n, unsigned int sh)
  * callers never pass (exact_den >= 1); the check also tells the compiler
  * that n >= 1, so that it sees r written.
  *
- * It is cold (D-36): div_round_even calls it only when the denominator is
+ * It is cold: div_round_even calls it only when the denominator is
  * not 1, and then a smaller out-of-line copy costs nothing measurable; it
  * saves 557 bytes of object code. */
 static int USCALE_COLD
@@ -1204,7 +1204,7 @@ exact_path(uint64_t a, int64_t k, char *buf, size_t bufsize, int *kout)
  * 2^2101.
  *
  * Differs in form: one of c.toNat and (-c).toNat is 0, so the C multiplies
- * only the other side by 10^|c|; the products are the twin's (D-30). One
+ * only the other side by 10^|c|; the products are the twin's. One
  * call of big_mul_pow, rather than two, is inlined, and it comes before the
  * shifts, so that its chunks multiply the smaller number. */
 static int

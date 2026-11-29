@@ -87,6 +87,8 @@ In the same `-O3` build, `dtoa.o` + `uscale.o` together are 1,727 bytes bigger t
 
 Every C function names its Lean twin and the theorem that covers it, in a comment above the function.
 
+Comments elsewhere in the repository (the Lean, the harness, the tests, the tools and the patches' headers) cite design notes (`docs/*.md`) and numbered decisions (D-01, D-02, …). Those notes are kept off GitHub, and this README carries what they say about the claim, the proofs and their limits. The C that goes upstream cites neither.
+
 ```sh
 export PATH=$HOME/.elan/bin:$PATH   # Lean 4 through elan; the toolchain is pinned in lean/
 tools/check.sh                      # build the Lean, check the axioms, regenerate the header
