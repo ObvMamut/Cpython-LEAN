@@ -23,6 +23,7 @@ This is a test, not a proof: it checks the translation on the cases given, nothi
 import Uscale.Twins
 import Uscale.Digits
 import Uscale.TrimWord
+import Uscale.Parse
 
 namespace Uscale.TwinDump
 
@@ -95,6 +96,12 @@ def answer (input : String) : Option String := do
     let n ← n.toNat?
     let d ← d.toNat?
     pure (showPair (trim_step_word n (d, 0)))
+  | ["Q", d, p] =>
+    let d ← d.toNat?
+    let p ← p.toInt?
+    pure (match parse_digits d p with
+      | none => "-1 0"
+      | some b => s!"0 {b}")
   | ["G", d] =>
     let d ← d.toNat?
     let r := digit_string d

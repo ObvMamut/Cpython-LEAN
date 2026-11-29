@@ -1386,3 +1386,62 @@ uscale_dtoa_fixed(double x, int mode, int ndigits, char *buf,
     assert(n >= 0);
     return n;
 }
+
+
+/* ---- 13. Parsing, 16 to 19 digits (lean/Uscale/Parse.lean) ----------- */
+
+/* Lean twin: Uscale.parse_digits (lean/Uscale/Parse.lean), Cox's optimized
+ *   Parse, which declines where the C returns -1
+ * Covered by: Uscale.parse_digits_correct: when it returns 0, *bits is a
+ *   positive finite double, the one nearest d * 10^p, ties to even
+ *   (Uscale.rnd64, lean/Uscale/Spec.lean).
+ *
+ * e is chosen so that z = d * 2^e * 10^p is in [2^52, 2^54), or capped at
+ * 1074 for a subnormal; uscale gives <z> exactly (Uscale.uscale_correct_parse,
+ * for a 64-bit x and 8 <= s <= 63). If <z> rounds to 2^53 or more, one bit
+ * more is shifted out, then <z> is rounded to the 53-bit significand.
+ *
+ * It declines, so that dtoa.c's own code runs, when p is outside the table,
+ * when the shift would exceed 63 (results far below the subnormals), and
+ * when the result is 0 or infinity: dtoa.c returns those with its own
+ * errno and sign handling. It also declines if the significand rounds to
+ * 2^53 after the shift, which the proof does not need to rule out. */
+int
+uscale_strtod_digits(uint64_t d, int p, uint64_t *bits)
+{
+    int b, lp, e, sh;
+    uint64_t u, m;
+    struct uscale_scaler c;
+
+    if (d == 0 || p < USCALE_POW10_MIN || p > USCALE_POW10_MAX) {
+        return -1;
+    }
+    b = bit_length64(d);
+    lp = log2_pow10(p);
+    e = 53 - b - lp;
+    if (e > 1074) {
+        e = 1074;
+    }
+    c = prescale(e - (64 - b), p, lp);
+    if (c.s > 63) {
+        return -1;
+    }
+    u = uscale(d << (64 - b), c);
+    /* <z> >= 2^55 - 2, the least unrounded number that rounds to 2^53 */
+    sh = u >= (UINT64_C(1) << 55) - 2;
+    u = u >> sh | (u & 1);
+    e -= sh;
+    m = u_round(u);
+    if (m == 0 || m >> 53 != 0) {
+        return -1;
+    }
+    if (m >> 52 == 0) {
+        *bits = m;
+        return 0;
+    }
+    if (1075 - e >= 2047) {
+        return -1;
+    }
+    *bits = (m & ((UINT64_C(1) << 52) - 1)) | (uint64_t)(1075 - e) << 52;
+    return 0;
+}

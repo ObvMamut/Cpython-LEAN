@@ -8,7 +8,8 @@ the code mode 0 runs:
 - uscale.c is sections 1 to 8 of c/uscale.c, less section 2 and the three
   other helpers that only modes 2 and 3 call, renumbered, with the comments
   that mention those modes reworded;
-- uscale.h is c/uscale.h less uscale_dtoa_fixed and its buffer size;
+- uscale.h is c/uscale.h less uscale_dtoa_fixed and its buffer size, and
+  less PR 4's parsing declaration (tools/strip_parse.py);
 - uscale_mul.h is copied with its first lines naming the repository;
 - uscale_pow10.h is copied unchanged (the table is generated from Lean and
   never edited, CLAUDE.md).
@@ -23,6 +24,9 @@ import pathlib
 import re
 import shutil
 import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from strip_parse import strip_h  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 C = ROOT / "c"
@@ -256,7 +260,7 @@ def main():
     nfun = check_same_code(text, src)
     (out / "uscale.c").write_text(text)
 
-    hdr = (C / "uscale.h").read_text()
+    hdr = strip_h((C / "uscale.h").read_text())
     for first, last in H_BLOCKS:
         hdr = drop_block(hdr, first, last)
     for old, new in H_EDITS:

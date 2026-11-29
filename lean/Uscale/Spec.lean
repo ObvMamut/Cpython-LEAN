@@ -16,7 +16,9 @@ What the file defines, in order:
    - `ShortCorrect`, proven as `short_correct` (Cox's Short);
    - `FixedCorrect`, proven as `fixed_correct` (Cox's FixedWidth);
    - `DtoaMode0Correct`, `DtoaMode2Correct` and `DtoaMode3Correct`, proven as
-     `dtoa_mode0_correct` and so on (the router).
+     `dtoa_mode0_correct` and so on (the router);
+   - `ParseCorrect`, proven as `parse_digits_correct` (Cox's Parse, for `_Py_dg_strtod`'s
+     inputs of at most 19 significant digits, D-39).
 
 The definitions of sections 1, 2, 4 and the encoding are computable. `IsShortest` and
 `Encodes` quantify over all decimals, so they cannot be evaluated directly. SpecRef.lean
@@ -31,6 +33,10 @@ What this does not say. These are covered by testing only, not by any statement 
   memory runs out. Gay's code can need about 2 GiB in modes 2 and 3 when ndigits is near
   INT_MAX, so it can return NULL there; the statements say digits come back;
 - modes other than 0, 2 and 3, which CPython does not use (docs/SPEC.md);
+- for parsing, everything but the digits' value: the syntax `_Py_dg_strtod` accepts, the
+  sign, errno, inputs of 20 or more significant digits, and the results that round to 0 or
+  to infinity, all of which stay with Gay's code. `ParseCorrect` says that an answer is right,
+  not how often the parser answers;
 - the floating-point environment. Gay's code assumes round to nearest and 53-bit precision,
   which the callers set with `_Py_SET_53BIT_PRECISION`. The new C uses no floating point
   after reading the bits.
@@ -214,5 +220,12 @@ def DtoaMode2Correct (dtoa : ℕ → ℕ → ℤ → DtoaOut) : Prop :=
 `int` ndigits. -/
 def DtoaMode3Correct (dtoa : ℕ → ℕ → ℤ → DtoaOut) : Prop :=
   ∀ b, b < 2 ^ 64 → ∀ nd : ℤ, -2 ^ 31 ≤ nd → nd < 2 ^ 31 → Mode3Spec b nd (dtoa b 3 nd)
+
+/-- Cox's Parse, on a decimal d · 10^p with 1 ≤ d < 2^64 (every 19-digit d, as a C uint64_t),
+either declines (`none`: `_Py_dg_strtod` then runs its own code) or returns the pattern of the
+positive finite double nearest d · 10^p, ties to even: rnd₆₄ of the exact value. -/
+def ParseCorrect (parse : ℕ → ℤ → Option ℕ) : Prop :=
+  ∀ d : ℕ, ∀ p : ℤ, ∀ b, 0 < d → d < 2 ^ 64 → parse d p = some b →
+    b < 2 ^ 63 ∧ expField b < 2047 ∧ 0 < mant b ∧ rnd64 ((d : ℚ) * 10 ^ p) = some (magnitude b)
 
 end Uscale
