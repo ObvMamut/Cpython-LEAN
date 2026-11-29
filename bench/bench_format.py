@@ -8,8 +8,9 @@ Run it once with the baseline and once with the patched interpreter, then compar
 
 Input classes, after floatium's: random bit patterns (finite only), financial values
 (two decimals), scientific values (a few significant digits over a wide exponent range),
-and integer valued floats. Operations: repr(x), f"{x:.4f}", f"{x:.17g}" and round(x, 2), and
-float(s) on the strings repr(x) writes, the parsing PR 4's draft speeds up (D-39).
+and integer valued floats. Operations: repr(x), f"{x:.4f}", f"{x:.17g}" and round(x, 2);
+float(s) on the strings repr(x) writes, the parsing PR 4's draft speeds up (D-39); and float(s)
+on x written with 25 significant digits, f"{x:.24e}", which PR 4 parses from its first 19 (D-43).
 
 The stdlib timeit is used, not pyperf, so nothing needs installing into the patched build.
 Each figure is the minimum over --repeat runs of one pass over all inputs, in ns per call.
@@ -62,6 +63,7 @@ OPS = {
     ".17g": "for x in xs: f'{x:.17g}'",
     "round 2": "for x in xs: round(x, 2)",
     "float(repr)": "for s in ss: float(s)",
+    "float(25 digits)": "for s in ls: float(s)",
 }
 
 
@@ -78,9 +80,10 @@ def main():
     for cname, gen in CLASSES.items():
         xs = gen(random.Random(args.seed), args.n)
         ss = [repr(x) for x in xs]
+        ls = [f"{x:.24e}" for x in xs]
         # 'round 2' overflows to OverflowError only for inf; inputs are finite.
         for oname, stmt in OPS.items():
-            t = timeit.Timer(stmt, globals={"xs": xs, "ss": ss})
+            t = timeit.Timer(stmt, globals={"xs": xs, "ss": ss, "ls": ls})
             t.timeit(1)  # warm up
             best = min(t.repeat(repeat=args.repeat, number=1))
             ns = best / len(xs) * 1e9

@@ -4,11 +4,11 @@
                                                    stripped, into OUTDIR
 
 c/ holds the core in its final state, PR 4's parsing included: section 13 of uscale.c
-(uscale_strtod_digits) and its declaration in uscale.h. PRs 1 to 3 come before PR 4, so they
+(uscale_strtod_digits, uscale_strtod_trunc) and their declarations in uscale.h. PRs 1 to 3 come before PR 4, so they
 send c/ without those. This removes them, each piece found exactly once or the script stops;
 a core with none of them (an older candidate in SRCDIR) passes through unchanged:
 - uscale.c: everything from section 13's heading to the end of the file;
-- uscale.h: the <stdint.h> include, the _Py_ rename and the declaration with its comment.
+- uscale.h: the <stdint.h> include, the _Py_ renames and the declarations with their comments.
 uscale_mul.h and uscale_pow10.h are copied unchanged.
 
 tools/cpython_uscale.sh builds modes 0, 023 and pr3 from this output, and modes pr4 from c/
@@ -23,13 +23,14 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 C = ROOT / "c"
 
-SECTION = "\n\n/* ---- 13. Parsing, 16 to 19 digits"
+SECTION = "\n\n/* ---- 13. Parsing ("
 H_PIECES = [
     "#include <stdint.h>\n",
     "#define uscale_strtod_digits _Py_uscale_strtod_digits\n",
+    "#define uscale_strtod_trunc _Py_uscale_strtod_trunc\n",
     "/* Parsing, for _Py_dg_strtod:",
 ]
-H_END = "int uscale_strtod_digits(uint64_t d, int p, uint64_t *bits);\n\n"
+H_END = "int uscale_strtod_trunc(uint64_t d, int p, uint64_t *bits);\n\n"
 
 
 def die(msg):
@@ -51,13 +52,13 @@ def strip_c(text):
 
 
 def strip_h(text):
-    for piece in H_PIECES[:2]:
+    for piece in H_PIECES[:-1]:
         if text.count(piece) != 1:
             die(f"{piece.strip()!r} is not in uscale.h exactly once")
         text = text.replace(piece, "")
-    first = H_PIECES[2]
+    first = H_PIECES[-1]
     if text.count(first) != 1 or text.count(H_END) != 1:
-        die("the declaration of uscale_strtod_digits is not in uscale.h exactly once")
+        die("the parsing declarations are not in uscale.h exactly once")
     i, j = text.index(first), text.index(H_END) + len(H_END)
     if i > j:
         die("the declaration's comment comes after it in uscale.h")

@@ -342,4 +342,27 @@ theorem parse_digits_correct : ParseCorrect parse_digits := by
   exact ParseProof.tail_correct (mul_pos (by exact_mod_cast hd0) (zpow_pos (by norm_num) p))
     rfl hz54 h52 (min_le_right _ _) hr
 
+/-- Truncated parsing (D-43). Both ends of [d · 10^p, (d + 1) · 10^p] parse to the same double,
+by `parse_digits_correct`, and the values that round to a given double form an interval
+(`rnd64_convex`), so every value between the ends rounds to it too. -/
+theorem parse_trunc_correct : ParseTruncCorrect parse_trunc := by
+  intro d p b y hd hd64 hb hlo hhi
+  unfold parse_trunc at hb
+  split_ifs at hb with hfit
+  cases h1 : parse_digits d p with
+  | none => simp [h1] at hb
+  | some a =>
+    cases h2 : parse_digits (d + 1) p with
+    | none => simp [h1, h2] at hb
+    | some a' =>
+      simp only [h1, h2] at hb
+      split_ifs at hb with haa
+      obtain rfl : a = b := Option.some.inj hb
+      subst haa
+      obtain ⟨hb63, hexp, hmant, hr1⟩ := parse_digits_correct d p a hd hd64 h1
+      obtain ⟨-, -, -, hr2⟩ := parse_digits_correct (d + 1) p a (Nat.succ_pos d) (by omega) h2
+      push_cast at hr2
+      have h0 : (0 : ℚ) ≤ (d : ℚ) * 10 ^ p := by positivity
+      exact ⟨hb63, hexp, hmant, rnd64_convex h0 hlo hhi hr1 hr2⟩
+
 end Uscale

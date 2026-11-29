@@ -33,6 +33,7 @@
 #define uscale_dtoa_short _Py_uscale_dtoa_short
 #define uscale_dtoa_fixed _Py_uscale_dtoa_fixed
 #define uscale_strtod_digits _Py_uscale_strtod_digits
+#define uscale_strtod_trunc _Py_uscale_strtod_trunc
 
 /* Mode 0. Writes the shortest round-trip decimal digits of the positive,
  * finite, nonzero double x into buf (at least USCALE_SHORT_BUFSIZE bytes),
@@ -69,5 +70,11 @@ int uscale_dtoa_fixed(double x, int mode, int ndigits, char *buf,
  * the caller's own code to handle: p outside the table, results that round
  * to 0 or to infinity, and results far below the subnormals. */
 int uscale_strtod_digits(uint64_t d, int p, uint64_t *bits);
+
+/* Parsing an input of more than 19 significant digits, cut to its first 19,
+ * d: its value lies between d * 10^p and (d + 1) * 10^p. Returns 0 and sets
+ * *bits when both round to the same double, which is then the double nearest
+ * the input; or returns -1 and leaves *bits alone. */
+int uscale_strtod_trunc(uint64_t d, int p, uint64_t *bits);
 
 #endif /* USCALE_H */

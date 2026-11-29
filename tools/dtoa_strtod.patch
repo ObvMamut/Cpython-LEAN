@@ -1,19 +1,21 @@
-tools/dtoa_strtod.patch: parse 16 to 19 digits with uscale in Python/dtoa.c.
+tools/dtoa_strtod.patch: parse with uscale in Python/dtoa.c.
 
 Applies on top of tools/dtoa_router.patch, tools/dtoa_router_modes23.patch
 and tools/dtoa_pr3.patch, against CPython
 cb9d78f2b75bf2185c139c8fbd3d3c0bc03f693e (CPYTHON_COMMIT in harness/Makefile).
 tools/cpython_uscale.sh applies all four when USCALE_MODES=pr4. This is the
-draft of PR 4 (D-39).
+draft of PR 4 (D-39, D-43).
 
 - _Py_dg_strtod: after Gay's floating-point fast path, which handles at most
   15 digits times a small power of ten exactly, an input with at most 19
   significant digits goes to uscale_strtod_digits (Python/uscale.c). Its
-  answer is the correctly rounded double (Uscale.parse_digits_correct). It
-  declines results that round to 0 or to infinity, and powers of ten outside
-  [-308, 341]; Gay's big-integer correction then runs as before, with its
-  errno and signs of zero. Inputs of 20 digits or more, and the syntax, stay
-  Gay's.
+  answer is the correctly rounded double (Uscale.parse_digits_correct).
+- An input with more digits goes to uscale_strtod_trunc with its first 19,
+  d: it answers when d * 10**p and (d + 1) * 10**p round to the same double,
+  which is then the input's (Uscale.parse_trunc_correct).
+- Both decline results that round to 0 or to infinity, and powers of ten
+  outside [-308, 341]; Gay's big-integer correction then runs as before,
+  with its errno and signs of zero. The syntax stays Gay's.
 
 diff --git a/Python/dtoa.c b/Python/dtoa.c
 --- a/Python/dtoa.c
@@ -24,19 +26,23 @@ diff --git a/Python/dtoa.c b/Python/dtoa.c
  #include "float.h"
 -#include "uscale.h"               // uscale_dtoa_short(), uscale_dtoa_fixed()
 +#include "uscale.h"               // uscale_dtoa_short(), uscale_dtoa_fixed(),
-+                                  // uscale_strtod_digits()
++                                  // uscale_strtod_digits(), uscale_strtod_trunc()
  
  #define MALLOC PyMem_Malloc
  #define FREE PyMem_Free
-@@ -1516,6 +1517,24 @@ _Py_dg_strtod(const char *s00, char **se)
+@@ -1516,6 +1517,40 @@ _Py_dg_strtod(const char *s00, char **se)
              goto ret;
          }
      }
 +    /* Up to 19 significant digits: the digits fit a uint64_t, and
 +       uscale_strtod_digits rounds d * 10**e correctly without big integers
-+       (Python/uscale.c). It declines when the result rounds to 0 or to
-+       infinity, and for powers of ten outside its table; the code below
-+       handles those as before. */
++       (Python/uscale.c). More digits: d is the first 19, so the value lies
++       between d * 10**p and (d + 1) * 10**p for p = e + nd - 19, and
++       uscale_strtod_trunc answers when both ends round to the same double.
++       e + nd cannot overflow: it is at most MAX_ABS_EXP + MAX_DIGITS in
++       absolute value, and the code below computes it too. Both decline when
++       the result rounds to 0 or to infinity, and for powers of ten outside
++       their table; the code below handles those as before. */
 +    if (nd <= 19) {
 +        uint64_t d = 0, bits;
 +
@@ -44,6 +50,18 @@ diff --git a/Python/dtoa.c b/Python/dtoa.c
 +            d = 10*d + (uint64_t)(s0[i < nd0 ? i : i+1] - '0');
 +        }
 +        if (uscale_strtod_digits(d, e, &bits) == 0) {
++            word0(&rv) = (ULong)(bits >> 32);
++            word1(&rv) = (ULong)(bits & 0xffffffffu);
++            goto ret;
++        }
++    }
++    else {
++        uint64_t d = 0, bits;
++
++        for (i = 0; i < 19; i++) {
++            d = 10*d + (uint64_t)(s0[i < nd0 ? i : i+1] - '0');
++        }
++        if (uscale_strtod_trunc(d, e + (nd - 19), &bits) == 0) {
 +            word0(&rv) = (ULong)(bits >> 32);
 +            word1(&rv) = (ULong)(bits & 0xffffffffu);
 +            goto ret;
