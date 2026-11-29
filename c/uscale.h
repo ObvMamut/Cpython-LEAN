@@ -1,9 +1,9 @@
-/* c/uscale.h: the interface _Py_dg_dtoa's router calls (docs/ARCHITECTURE.md).
+/* c/uscale.h: the interface _Py_dg_dtoa's router calls.
  *
  * Plain C11, with no Python headers, so that the harness and the tests can
  * build c/uscale.c on its own. In CPython the files sit in Python/ and only
- * Python/dtoa.c calls them, inside its #if _PY_SHORT_FLOAT_REPR == 1 block
- * (docs/SPEC.md, "The _PY_SHORT_FLOAT_REPR gate"). */
+ * Python/dtoa.c calls them, inside its #if _PY_SHORT_FLOAT_REPR == 1
+ * block. */
 #ifndef USCALE_H
 #define USCALE_H
 
@@ -33,6 +33,7 @@
 #define uscale_dtoa_short _Py_uscale_dtoa_short
 #define uscale_dtoa_fixed _Py_uscale_dtoa_fixed
 #define uscale_strtod_digits _Py_uscale_strtod_digits
+#define uscale_strtod_trunc _Py_uscale_strtod_trunc
 
 /* Mode 0. Writes the shortest round-trip decimal digits of the positive,
  * finite, nonzero double x into buf (at least USCALE_SHORT_BUFSIZE bytes),
@@ -40,8 +41,8 @@
  * x ~= 0.d1d2...dn * 10^decpt; returns n, from 1 to 17.
  *
  * Of the shortest decimals that round trip, it is the closest to x, and the
- * one with the even last digit if two are equally close (docs/SPEC.md,
- * SPEC_01). It never fails for such an x. */
+ * one with the even last digit if two are equally close. It never fails
+ * for such an x. */
 int uscale_dtoa_short(double x, char *buf, int *decpt);
 
 /* Modes 2 and 3, for the positive, finite, nonzero double x:
@@ -69,5 +70,11 @@ int uscale_dtoa_fixed(double x, int mode, int ndigits, char *buf,
  * the caller's own code to handle: p outside the table, results that round
  * to 0 or to infinity, and results far below the subnormals. */
 int uscale_strtod_digits(uint64_t d, int p, uint64_t *bits);
+
+/* Parsing an input of more than 19 significant digits, cut to its first 19,
+ * d: its value lies between d * 10^p and (d + 1) * 10^p. Returns 0 and sets
+ * *bits when both round to the same double, which is then the double nearest
+ * the input; or returns -1 and leaves *bits alone. */
+int uscale_strtod_trunc(uint64_t d, int p, uint64_t *bits);
 
 #endif /* USCALE_H */

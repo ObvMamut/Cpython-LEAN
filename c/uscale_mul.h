@@ -1,5 +1,4 @@
-/* c/uscale_mul.h: the 64 x 64 -> 128-bit multiply behind one interface
- * (docs/ARCHITECTURE.md, "The 64 x 128 multiply").
+/* c/uscale_mul.h: the 64 x 64 -> 128-bit multiply behind one interface.
  *
  *   uint64_t hi = uscale_mul64(a, b, &lo);    a * b = hi * 2^64 + lo
  *

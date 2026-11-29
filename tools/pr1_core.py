@@ -46,7 +46,7 @@ UNUSED = ["to_nat", "u_div", "pow10_u64"]
 C_EDITS = [
     (
         """/* c/uscale.c: the digits of _Py_dg_dtoa in modes 0, 2 and 3, from Russ Cox's
- * uscale algorithm (docs/ARCHITECTURE.md, "The three paths").
+ * uscale algorithm.
  *
  *   mode 0      uscale_dtoa_short: Short, the shortest round-trip digits
  *   modes 2, 3  uscale_dtoa_fixed. Mode 2: FixedWidth up to 18 digits, the
@@ -54,8 +54,8 @@ C_EDITS = [
  *               uscale call when its shift is in range, the exact path
  *               otherwise, with no decimal exponent
  *
- * Written from the Lean definitions, not from Go's or the Ruby PR's code
- * (D-04): lean/Uscale/Twins.lean and the files it imports.""",
+ * Written from the Lean definitions, not from Go's or the Ruby PR's code:
+ * lean/Uscale/Twins.lean and the files it imports.""",
         f"""/* Python/uscale.c: the digits of _Py_dg_dtoa in mode 0, repr(float), from
  * Russ Cox's uscale algorithm ("Floating-Point Printing and Parsing Can Be
  * Simple And Fast", 2026).
@@ -64,7 +64,7 @@ C_EDITS = [
  *
  * The Lean definitions and proofs named below are in
  * {REPO}, and file names such as
- * lean/Uscale/Twins.lean and docs/ARCHITECTURE.md are relative to it.
+ * lean/Uscale/Twins.lean are relative to it.
  *
  * Written from the Lean definitions, not from Go's or Ruby's code:
  * lean/Uscale/Twins.lean and the files it imports.""",
@@ -118,8 +118,7 @@ C_EDITS = [
 
 MUL_EDITS = [
     (
-        """/* c/uscale_mul.h: the 64 x 64 -> 128-bit multiply behind one interface
- * (docs/ARCHITECTURE.md, "The 64 x 128 multiply").""",
+        """/* c/uscale_mul.h: the 64 x 64 -> 128-bit multiply behind one interface.""",
         f"""/* Python/uscale_mul.h: the 64 x 64 -> 128-bit multiply behind one
  * interface. File names below are relative to
  * {REPO}.""",
@@ -128,19 +127,19 @@ MUL_EDITS = [
 
 H_EDITS = [
     (
-        """/* c/uscale.h: the interface _Py_dg_dtoa's router calls (docs/ARCHITECTURE.md).
+        """/* c/uscale.h: the interface _Py_dg_dtoa's router calls.
  *
  * Plain C11, with no Python headers, so that the harness and the tests can
  * build c/uscale.c on its own. In CPython the files sit in Python/ and only
- * Python/dtoa.c calls them, inside its #if _PY_SHORT_FLOAT_REPR == 1 block
- * (docs/SPEC.md, "The _PY_SHORT_FLOAT_REPR gate"). */""",
+ * Python/dtoa.c calls them, inside its #if _PY_SHORT_FLOAT_REPR == 1
+ * block. */""",
         f"""/* Python/uscale.h: the interface _Py_dg_dtoa calls in mode 0.
  *
  * Plain C11, with no Python headers, so that uscale.c builds on its own.
  * Only Python/dtoa.c calls it, inside its #if _PY_SHORT_FLOAT_REPR == 1
  * block. The Lean definitions and proofs named below are in
  * {REPO}, and file names such as
- * docs/SPEC.md are relative to it. */""",
+ * lean/Uscale/Spec.lean are relative to it. */""",
     ),
     ("#include <stddef.h>\n\n", ""),
     (

@@ -82,3 +82,4 @@ open Uscale
 #print axioms uscale_correct_parse
 #print axioms uscale_correct_parse_of_range
 #print axioms parse_digits_correct
+#print axioms parse_trunc_correct

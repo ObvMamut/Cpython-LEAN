@@ -38,6 +38,8 @@
  *   Z n d        trim_step n (d, 0), the word twin  -> d k
  *   Q d p        uscale_strtod_digits d p, parsing  -> r bits (r = -1,
  *                bits 0 where it declines; Uscale.parse_digits)
+ *   W d p        uscale_strtod_trunc d p, parsing a cut input -> r bits, as
+ *                for Q (Uscale.parse_trunc)
  * Bit patterns are 0x followed by 16 hex digits; every other number is
  * decimal. For D the C side is the router as tools/dtoa_router.patch and
  * tools/dtoa_router_modes23.patch make it, on finite nonzero b of either
@@ -210,6 +212,25 @@ put_parse(uint64_t d, int p)
     int r = uscale_strtod_digits(d, p, &bits);
 
     printf("Q %" PRIu64 " %d | %d %" PRIu64 "\n", d, p, r, r == 0 ? bits : 0);
+}
+
+static void
+put_trunc(uint64_t d, int p)
+{
+    uint64_t bits = 0;
+    int r = uscale_strtod_trunc(d, p, &bits);
+
+    printf("W %" PRIu64 " %d | %d %" PRIu64 "\n", d, p, r, r == 0 ? bits : 0);
+}
+
+/* uscale_strtod_digits d p as one number, a decline included, for comparing
+   two results. */
+static uint64_t
+parse_key(uint64_t d, int p)
+{
+    uint64_t bits = 0;
+
+    return uscale_strtod_digits(d, p, &bits) == 0 ? bits : UINT64_MAX;
 }
 
 static void
@@ -549,13 +570,62 @@ gen(unsigned long long count, uint64_t seed)
             put_parse(a % pow10_u64(k) + (k > 1 ? pow10_u64(k - 1) : 1), p);
         }
     }
+
+    /* W: parsing an input cut to 19 digits (D-43). d at its edges, 2^64 - 1
+       (d + 1 does not fit) and 10^19 - 1 (d + 1 has 20 digits) among them,
+       with each p of an edge list. Then random 19-digit d with random p,
+       and d where parsing d and d + 1 gives different results, found by
+       bisection: those must decline, and random d almost never reach them.
+       Appended after every other kind. */
+    {
+        static const uint64_t ds[] = {
+            1, 999999999999999999u, 1000000000000000000u, 1000000000000000001u,
+            4503599627370495u, 9007199254740992u, 9223372036854775807u,
+            9999999999999999998u, 9999999999999999999u, 10000000000000000000u,
+            UINT64_MAX - 1, UINT64_MAX,
+        };
+        static const int ps[] = {
+            -360, -343, -326, -325, -309, -308, -307, -300, -19, -18, 0, 1,
+            289, 290, 291, 322, 323, 341, 342,
+        };
+
+        for (size_t i = 0; i < sizeof ds / sizeof ds[0]; i++) {
+            for (size_t j = 0; j < sizeof ps / sizeof ps[0]; j++) {
+                put_trunc(ds[i], ps[j]);
+            }
+        }
+        for (unsigned long long i = 0; i < count / 40; i++) {
+            uint64_t a = rnd(&r) % 9000000000000000000u + 1000000000000000000u;
+            uint64_t b = a + rnd(&r) % (UINT64_C(1) << 24) + 1;
+            int p = (int)(rnd(&r) % 701) - 350;
+
+            put_trunc(a, p);
+            if (b >= 10000000000000000000u || parse_key(a, p) == parse_key(b, p)) {
+                continue;
+            }
+            /* parse_key(a) != parse_key(b): halve [a, b] down to b = a + 1 */
+            while (b - a > 1) {
+                uint64_t m = a + (b - a) / 2;
+
+                if (parse_key(m, p) == parse_key(a, p)) {
+                    a = m;
+                }
+                else {
+                    b = m;
+                }
+            }
+            put_trunc(a - 1, p);
+            put_trunc(a, p);
+            put_trunc(b, p);
+        }
+    }
     free(xs);
 }
 
 /* ---- Comparing ---- */
 
 #define LINE_MAX_LEN 4096
-#define KINDS "KLPUNTSFJREDGZQ"
+#define KINDS "KLPUNTSFJREDGZQW"
 
 static int
 compare(const char *cpath, const char *lpath)

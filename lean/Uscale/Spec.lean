@@ -18,7 +18,9 @@ What the file defines, in order:
    - `DtoaMode0Correct`, `DtoaMode2Correct` and `DtoaMode3Correct`, proven as
      `dtoa_mode0_correct` and so on (the router);
    - `ParseCorrect`, proven as `parse_digits_correct` (Cox's Parse, for `_Py_dg_strtod`'s
-     inputs of at most 19 significant digits, D-39).
+     inputs of at most 19 significant digits, D-39);
+   - `ParseTruncCorrect`, proven as `parse_trunc_correct` (inputs of more than 19 significant
+     digits, cut to their first 19, D-43).
 
 The definitions of sections 1, 2, 4 and the encoding are computable. `IsShortest` and
 `Encodes` quantify over all decimals, so they cannot be evaluated directly. SpecRef.lean
@@ -34,9 +36,10 @@ What this does not say. These are covered by testing only, not by any statement 
   INT_MAX, so it can return NULL there; the statements say digits come back;
 - modes other than 0, 2 and 3, which CPython does not use (docs/SPEC.md);
 - for parsing, everything but the digits' value: the syntax `_Py_dg_strtod` accepts, the
-  sign, errno, inputs of 20 or more significant digits, and the results that round to 0 or
-  to infinity, all of which stay with Gay's code. `ParseCorrect` says that an answer is right,
-  not how often the parser answers;
+  sign, errno, and the results that round to 0 or to infinity, all of which stay with Gay's
+  code. Nor that the input's value lies between d · 10^p and (d + 1) · 10^p when the router
+  cuts it to its first 19 digits d: that is the router's arithmetic. `ParseCorrect` and
+  `ParseTruncCorrect` say that an answer is right, not how often the parser answers;
 - the floating-point environment. Gay's code assumes round to nearest and 53-bit precision,
   which the callers set with `_Py_SET_53BIT_PRECISION`. The new C uses no floating point
   after reading the bits.
@@ -227,5 +230,14 @@ positive finite double nearest d · 10^p, ties to even: rnd₆₄ of the exact v
 def ParseCorrect (parse : ℕ → ℤ → Option ℕ) : Prop :=
   ∀ d : ℕ, ∀ p : ℤ, ∀ b, 0 < d → d < 2 ^ 64 → parse d p = some b →
     b < 2 ^ 63 ∧ expField b < 2047 ∧ 0 < mant b ∧ rnd64 ((d : ℚ) * 10 ^ p) = some (magnitude b)
+
+/-- Parsing an input of more than 19 significant digits. With d its first 19 digits and p the
+exponent that goes with them, the input's value y lies in [d · 10^p, (d + 1) · 10^p]. The
+parser, given d and p only, either declines or returns the pattern of a positive finite double
+that is rnd₆₄ of every y in that interval, so of the input's value whatever its other digits. -/
+def ParseTruncCorrect (parse : ℕ → ℤ → Option ℕ) : Prop :=
+  ∀ d : ℕ, ∀ p : ℤ, ∀ b, ∀ y : ℚ, 0 < d → d < 2 ^ 64 → parse d p = some b →
+    (d : ℚ) * 10 ^ p ≤ y → y ≤ ((d : ℚ) + 1) * 10 ^ p →
+    b < 2 ^ 63 ∧ expField b < 2047 ∧ 0 < mant b ∧ rnd64 y = some (magnitude b)
 
 end Uscale

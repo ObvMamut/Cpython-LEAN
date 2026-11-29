@@ -1,20 +1,24 @@
-/* parsecheck: c/uscale.c's uscale_strtod_digits against Gay's _Py_dg_strtod
- * (D-39; docs/TESTING.md).
+/* parsecheck: c/uscale.c's parsing, uscale_strtod_digits and
+ * uscale_strtod_trunc, against Gay's _Py_dg_strtod (D-39, D-43).
  *
  * For each decimal d * 10^p it makes, with 1 <= d < 2^64, writes the string
  * "<d>e<p>", parses it with _Py_dg_strtod from the pinned CPython build, and
  * calls uscale_strtod_digits(d, p, &bits), as tools/dtoa_strtod.patch does.
- * When the core answers, its bits must equal Gay's. When it declines, the
- * decline is put in one of three bins:
- *   table   p outside [USCALE_POW10_MIN, USCALE_POW10_MAX]
- *   0/inf   Gay's result is 0 or infinity, which the core leaves to dtoa.c
- *   other   any other decline. The contract allows it (uscale.h), but
- *           none is expected: the core declines these only when the
- *           significand rounds to 2^53 after its shift, which D-39 shows
- *           cannot happen for p in the table. So one means the C has
- *           changed, and it fails the run: an off-by-one in the shift's
- *           threshold, for instance, declines exact ties instead of
- *           answering them wrongly
+ * A decimal of more than 19 digits is a string: Gay parses all of it, and
+ * the core gets what the router gives it, uscale_strtod_trunc of the first
+ * 19 digits once trailing zeros are stripped. When the core answers, its
+ * bits must equal Gay's. When it declines, the decline is put in a bin:
+ *   table     p outside [USCALE_POW10_MIN, USCALE_POW10_MAX]
+ *   0/inf     Gay's result is 0 or infinity, which the core leaves to
+ *             dtoa.c; or, for a cut input, one end of its interval is
+ *   straddle  a cut input whose ends parse to different doubles
+ *   other     any other decline. The contract allows it (uscale.h), but
+ *             none is expected: the core declines these only when the
+ *             significand rounds to 2^53 after its shift, which D-39 shows
+ *             cannot happen for p in the table. So one means the C has
+ *             changed, and it fails the run: an off-by-one in the shift's
+ *             threshold, for instance, declines exact ties instead of
+ *             answering them wrongly
  *
  * The decimals, for each positive finite double x of the input sets:
  *   short   x's shortest round-trip digits, from _Py_dg_dtoa mode 0
@@ -27,6 +31,12 @@
  *   near    a random d of 1 to 19 digits, or up to 2^64 - 1, scaled to x's
  *           magnitude within a factor of 10
  *   wide    a random d with a random p in [-360, 360]
+ *   long    x correctly rounded to 20, 21, 25, 30 and 36 digits, and the
+ *           same with the last digit one lower and one higher
+ *   lmid    the halfway point to the next double, from 36 digits of each,
+ *           and that plus and minus one in its last digit: a cut to 19
+ *           digits brackets the true halfway point, so these must decline
+ *   ltail   x's shortest digits followed by 3 to 20 random digits
  * The input sets:
  *   structured  inputs.c's list, positive values only
  *   boundaries  every exponent field 1..2046 with fractions 0, 1, 2,
@@ -56,14 +66,19 @@
 
 __extension__ typedef unsigned __int128 u128;
 
-enum outcome { O_MATCH, O_MISMATCH, O_TABLE, O_ZINF, O_OTHER, NOUT };
-enum kind { K_SHORT, K_N, K_MID, K_NEAR, K_WIDE, NKIND };
+enum outcome {
+    O_MATCH, O_MISMATCH, O_TABLE, O_ZINF, O_STRADDLE, O_OTHER, NOUT
+};
+enum kind {
+    K_SHORT, K_N, K_MID, K_NEAR, K_WIDE, K_LONG, K_LMID, K_LTAIL, NKIND
+};
 
 static const char *const outcome_name[NOUT] = {
-    "match", "mismatch", "decl:table", "decl:0/inf", "decl:other",
+    "match", "mismatch", "decl:table", "decl:0/inf", "decl:straddle",
+    "decl:other",
 };
 static const char *const kind_name[NKIND] = {
-    "short", "n", "mid", "near", "wide",
+    "short", "n", "mid", "near", "wide", "long", "lmid", "ltail",
 };
 
 static unsigned long long tally[NKIND][NOUT];
@@ -120,6 +135,125 @@ check(uint64_t d, int p, enum kind k)
     return 0;
 }
 
+/* Whether d * 10^p, parsed by Gay, is 0 or infinity. */
+static int
+gay_zinf(uint64_t d, int p)
+{
+    char s[64];
+    double g;
+
+    snprintf(s, sizeof s, "%" PRIu64 "e%d", d, p);
+    g = oracle_strtod(s, NULL);
+    return g == 0 || isinf(g);
+}
+
+/* Parses the decimal sig * 10^p both ways, sig being nd digits with the
+   first nonzero, and tallies the outcome. The core gets what the router
+   of tools/dtoa_strtod.patch gives it: trailing zeros stripped, then
+   uscale_strtod_digits for at most 19 digits, or uscale_strtod_trunc of the
+   first 19. Returns 0, or -1 if Gay's parser did not read the whole string. */
+static int
+check_str(const char *sig, int nd, int p, enum kind k)
+{
+    char s[ORACLE_MAX_DIGITS + 32], *end;
+    uint64_t d = 0, ours = 0, gay, lo, hi;
+    double g;
+    int n = nd, q, r;
+
+    snprintf(s, sizeof s, "%.*se%d", nd, sig, p);
+    g = oracle_strtod(s, &end);
+    if (*end != '\0') {
+        fprintf(stderr, "parsecheck: _Py_dg_strtod stopped early in %s\n", s);
+        return -1;
+    }
+    gay = double_to_bits(g);
+    while (n > 0 && sig[n - 1] == '0') {
+        n--;
+    }
+    if (n == 0) {
+        return 0;
+    }
+    q = p + (nd - n);
+    for (int i = 0; i < n && i < 19; i++) {
+        d = d * 10 + (uint64_t)(sig[i] - '0');
+    }
+    if (n <= 19) {
+        r = uscale_strtod_digits(d, q, &ours);
+    }
+    else {
+        q += n - 19;
+        r = uscale_strtod_trunc(d, q, &ours);
+    }
+    if (r == 0) {
+        if (ours == gay) {
+            tally[k][O_MATCH]++;
+            return 0;
+        }
+        tally[k][O_MISMATCH]++;
+        if (shown++ < 20) {
+            printf("MISMATCH %.60s: ours 0x%016" PRIx64 ", Gay 0x%016" PRIx64
+                   " (%s)\n", s, ours, gay, kind_name[k]);
+        }
+        return 0;
+    }
+    if (q < USCALE_POW10_MIN || q > USCALE_POW10_MAX) {
+        tally[k][O_TABLE]++;
+        return 0;
+    }
+    if (g == 0 || isinf(g)) {
+        tally[k][O_ZINF]++;
+        return 0;
+    }
+    if (n > 19) {
+        int rl = uscale_strtod_digits(d, q, &lo);
+        int rh = uscale_strtod_digits(d + 1, q, &hi);
+
+        if (rl == 0 && rh == 0 && lo != hi) {
+            tally[k][O_STRADDLE]++;
+            return 0;
+        }
+        if ((rl != 0 && gay_zinf(d, q)) || (rh != 0 && gay_zinf(d + 1, q))) {
+            tally[k][O_ZINF]++;
+            return 0;
+        }
+    }
+    tally[k][O_OTHER]++;
+    if (shown++ < 20) {
+        printf("declined %.60s: Gay 0x%016" PRIx64 " (%s)\n", s, gay,
+               kind_name[k]);
+    }
+    return 0;
+}
+
+/* v in decimal into buf, without a terminator; returns the digit count. */
+static int
+u128_digits(u128 v, char *buf)
+{
+    char t[40];
+    int n = 0;
+
+    do {
+        t[n++] = (char)('0' + (int)(v % 10));
+        v /= 10;
+    } while (v != 0);
+    for (int i = 0; i < n; i++) {
+        buf[i] = t[n - 1 - i];
+    }
+    return n;
+}
+
+/* The decimal v * 10^p, v < 10^38, through check_str. */
+static int
+check_u128(u128 v, int p, enum kind k)
+{
+    char buf[40];
+
+    if (v == 0) {
+        return 0;
+    }
+    return check_str(buf, u128_digits(v, buf), p, k);
+}
+
 #define TRY(call) do { if ((call) != 0) return -1; } while (0)
 
 static uint64_t
@@ -144,23 +278,69 @@ pow10_64(int n)
     return t;
 }
 
-/* x correctly rounded to 25 digits, as the integer a with x ~= a * 10^*ex.
-   Returns -1 on an oracle error. */
+/* x correctly rounded to n <= 36 digits, as the integer a with
+   x ~= a * 10^*ex. Returns -1 on an oracle error. */
 static int
-digits25(double x, u128 *a, int *ex)
+digits_n(double x, int n, u128 *a, int *ex)
 {
     struct dtoa_out o;
     u128 v = 0;
 
-    if (oracle_dtoa(x, 2, 25, &o) != 0) {
+    if (oracle_dtoa(x, 2, n, &o) != 0) {
         return -1;
     }
-    for (int i = 0; i < 25; i++) {
+    for (int i = 0; i < n; i++) {
         v = v * 10 + (u128)(i < o.len ? o.digits[i] - '0' : 0);
     }
     *a = v;
-    *ex = o.decpt - 25;
+    *ex = o.decpt - n;
     return 0;
+}
+
+static int
+digits25(double x, u128 *a, int *ex)
+{
+    return digits_n(x, 25, a, ex);
+}
+
+/* More than 19 digits (D-43): the long, lmid and ltail kinds. */
+static int
+check_long(double x, uint64_t *rng)
+{
+    static const int ns[] = {20, 21, 25, 30, 36};
+    double y = nextafter(x, INFINITY);
+    struct dtoa_out o;
+    char buf[64];
+    u128 a, b;
+    int ea, eb, len;
+
+    for (size_t i = 0; i < NELEMS(ns); i++) {
+        TRY(digits_n(x, ns[i], &a, &ea));
+        TRY(check_u128(a, ea, K_LONG));
+        TRY(check_u128(a - 1, ea, K_LONG));
+        TRY(check_u128(a + 1, ea, K_LONG));
+    }
+    if (!isinf(y)) {
+        TRY(digits_n(x, 36, &a, &ea));
+        TRY(digits_n(y, 36, &b, &eb));
+        if (eb > ea) {
+            b *= 10;
+        }
+        /* (a + b) / 2 at 10^ea is (a + b) * 5 at 10^(ea - 1), below
+           5.5 * 10^37 */
+        TRY(check_u128((a + b) * 5, ea - 1, K_LMID));
+        TRY(check_u128((a + b) * 5 - 1, ea - 1, K_LMID));
+        TRY(check_u128((a + b) * 5 + 1, ea - 1, K_LMID));
+    }
+    if (oracle_dtoa(x, 0, 0, &o) != 0) {
+        return -1;
+    }
+    len = o.len;
+    memcpy(buf, o.digits, (size_t)len);
+    for (int i = rng_range(rng, 3, 20); i > 0; i--) {
+        buf[len++] = (char)('0' + (int)(rng_next(rng) % 10));
+    }
+    return check_str(buf, len, o.decpt - len, K_LTAIL);
 }
 
 /* The halfway point between x and the next double up, cut to n = 16..19
@@ -244,7 +424,7 @@ check_double(uint64_t bits, uint64_t *rng)
         TRY(check(rng_next(rng) % pow10_64(19) + 1, rng_range(rng, -360, 360),
                   K_WIDE));
     }
-    return 0;
+    return check_long(x, rng);
 }
 
 static int
@@ -353,7 +533,8 @@ main(int argc, char **argv)
         }
     }
 
-    printf("parsecheck: uscale_strtod_digits vs _Py_dg_strtod (CPython %s), "
+    printf("parsecheck: uscale_strtod_digits and uscale_strtod_trunc vs "
+           "_Py_dg_strtod (CPython %s), "
            "multiply: %s\n"
            "parsecheck: seed %" PRIu64 ", %s, %llu random + %llu subnormal "
            "doubles, %.1f s\n",

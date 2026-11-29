@@ -1,5 +1,5 @@
 /* c/uscale.c: the digits of _Py_dg_dtoa in modes 0, 2 and 3, from Russ Cox's
- * uscale algorithm (docs/ARCHITECTURE.md, "The three paths").
+ * uscale algorithm.
  *
  *   mode 0      uscale_dtoa_short: Short, the shortest round-trip digits
  *   modes 2, 3  uscale_dtoa_fixed. Mode 2: FixedWidth up to 18 digits, the
@@ -7,8 +7,8 @@
  *               uscale call when its shift is in range, the exact path
  *               otherwise, with no decimal exponent
  *
- * Written from the Lean definitions, not from Go's or the Ruby PR's code
- * (D-04): lean/Uscale/Twins.lean and the files it imports. Each function
+ * Written from the Lean definitions, not from Go's or the Ruby PR's code:
+ * lean/Uscale/Twins.lean and the files it imports. Each function
  * names its Lean twin and the theorem that covers it, and follows the twin
  * step by step. The Lean proves the algorithm; nothing proves that this C
  * implements it (README.md). The ties are a shared generated table
@@ -28,8 +28,8 @@
  *   the stack, with a capacity check that the 2560-bit bound
  *   (Uscale.exact_calls_fit) says never fails.
  *
- * C rules (docs/ARCHITECTURE.md#rules-for-the-c): C11, PEP 7, no heap, no
- * global mutable state, and no floating point after the bits of x are read.
+ * C rules: C11, PEP 7, no heap, no global mutable state, and no floating
+ * point after the bits of x are read.
  */
 #include <assert.h>
 #include <limits.h>
@@ -878,7 +878,7 @@ limbs_shl(uint32_t *dst, const uint32_t *src, int n, unsigned int sh)
  *   a bit-by-bit reference by tests/big_test.c, which includes cases that
  *   take the add-back step D6.
  *
- * Knuth's Algorithm D (TAOCP vol. 2, 4.3.1) on 32-bit limbs (D-30). It
+ * Knuth's Algorithm D (TAOCP vol. 2, 4.3.1) on 32-bit limbs. It
  * finds one quotient limb per step, so the cost is about (m + 1) * n limb
  * products, where the bit-by-bit loop it replaces cost one compare and
  * subtract of n limbs per bit of num. With m = num->n - n:
@@ -899,7 +899,7 @@ limbs_shl(uint32_t *dst, const uint32_t *src, int n, unsigned int sh)
  * callers never pass (exact_den >= 1); the check also tells the compiler
  * that n >= 1, so that it sees r written.
  *
- * It is cold (D-36): div_round_even calls it only when the denominator is
+ * It is cold: div_round_even calls it only when the denominator is
  * not 1, and then a smaller out-of-line copy costs nothing measurable; it
  * saves 557 bytes of object code. */
 static int USCALE_COLD
@@ -1204,7 +1204,7 @@ exact_path(uint64_t a, int64_t k, char *buf, size_t bufsize, int *kout)
  * 2^2101.
  *
  * Differs in form: one of c.toNat and (-c).toNat is 0, so the C multiplies
- * only the other side by 10^|c|; the products are the twin's (D-30). One
+ * only the other side by 10^|c|; the products are the twin's. One
  * call of big_mul_pow, rather than two, is inlined, and it comes before the
  * shifts, so that its chunks multiply the smaller number. */
 static int
@@ -1388,7 +1388,7 @@ uscale_dtoa_fixed(double x, int mode, int ndigits, char *buf,
 }
 
 
-/* ---- 13. Parsing, 16 to 19 digits (lean/Uscale/Parse.lean) ----------- */
+/* ---- 13. Parsing (lean/Uscale/Parse.lean) ---------------------------- */
 
 /* Lean twin: Uscale.parse_digits (lean/Uscale/Parse.lean), Cox's optimized
  *   Parse, which declines where the C returns -1
@@ -1443,5 +1443,28 @@ uscale_strtod_digits(uint64_t d, int p, uint64_t *bits)
         return -1;
     }
     *bits = (m & ((UINT64_C(1) << 52) - 1)) | (uint64_t)(1075 - e) << 52;
+    return 0;
+}
+
+/* Lean twin: Uscale.parse_trunc (lean/Uscale/Parse.lean)
+ * Covered by: Uscale.parse_trunc_correct: when it returns 0, *bits is a
+ *   positive finite double, the one nearest each y with
+ *   d * 10^p <= y <= (d + 1) * 10^p, ties to even (Uscale.rnd64).
+ *
+ * For an input of more than 19 significant digits, cut to its first 19, d:
+ * its value lies between d * 10^p and (d + 1) * 10^p. When both ends round
+ * to the same double, every value between them does too (Uscale.rnd64_convex).
+ * Otherwise, or when either end declines, it declines. */
+int
+uscale_strtod_trunc(uint64_t d, int p, uint64_t *bits)
+{
+    uint64_t lo, hi;
+
+    if (d == UINT64_MAX || uscale_strtod_digits(d, p, &lo) != 0
+        || uscale_strtod_digits(d + 1, p, &hi) != 0 || lo != hi)
+    {
+        return -1;
+    }
+    *bits = lo;
     return 0;
 }

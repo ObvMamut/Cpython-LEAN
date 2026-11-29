@@ -41,4 +41,14 @@ def parse_digits (d : ℕ) (p : ℤ) : Option ℕ :=
   else if 2047 ≤ 1075 - e' then none
   else some (m % 2 ^ 52 + (1075 - e').toNat * 2 ^ 52)
 
+/-- The twin of `uscale_strtod_trunc` (c/uscale.c, section 13), for an input of more than 19
+significant digits cut to its first 19, d: its value lies in [d · 10^p, (d + 1) · 10^p].
+Parse both ends; when they give the same double, so does every value between them. Declines
+when either end declines, when they differ, and when d + 1 does not fit 64 bits. -/
+def parse_trunc (d : ℕ) (p : ℤ) : Option ℕ :=
+  if 2 ^ 64 ≤ d + 1 then none else
+  match parse_digits d p, parse_digits (d + 1) p with
+  | some a, some b => if a = b then some a else none
+  | _, _ => none
+
 end Uscale
